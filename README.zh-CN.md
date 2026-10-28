@@ -4,7 +4,9 @@
 
 [English](README.md)
 
-Roamer 可以在不操作 macOS 桌面 UI 的情况下自动化已经启动的 Apple Vision Pro Simulator：启动 App、发送空间与键盘输入、检查 Accessibility 和 RealityKit 状态，以及采集 Simulator 自身的音频和视频。
+Roamer 可以在不操作 macOS 桌面 UI 的情况下自动化已经启动的 Apple Vision Pro Simulator：
+启动 App、发送空间与键盘输入、检查 Accessibility 和 RealityKit 状态，
+以及采集 Simulator 自身的音频和视频。
 
 它**不会**移动 Mac 鼠标、发送宿主键盘输入、打开 Device Hub 或抢占焦点。
 
@@ -38,7 +40,8 @@ Roamer 依赖 Xcode / Simulator 私有接口，不支持更早的 Xcode 或 visi
 brew install chiimagnus/tap/roamer
 ```
 
-Homebrew 现在直接安装预编译 Apple Silicon 程序，不再要求安装时从源码编译；但运行 Roamer 仍需 Xcode 27 和 visionOS 27 Simulator。详见 [发布说明](docs/release.md)。
+Homebrew 现在直接安装预编译 Apple Silicon 程序，不再要求安装时从源码编译；
+但运行 Roamer 仍需 Xcode 27 和 visionOS 27 Simulator。详见 [发布说明](docs/release.md)。
 
 ## 从源码构建
 
@@ -100,7 +103,8 @@ roamer record 10 /tmp/roamer-recording
 
 - [App 生命周期与截图](docs/features/simulator-control.md)
 - [空间输入](docs/features/spatial-input.md)和[键盘输入](docs/features/keyboard-input.md)
-- [Accessibility 检查](docs/features/accessibility.md)、[原生调试覆盖层](docs/features/debug-overlay.md)及[Scene 捕获](docs/features/scene-capture.md)
+- [Accessibility 检查](docs/features/accessibility.md)、
+  [原生调试覆盖层](docs/features/debug-overlay.md)及[Scene 捕获](docs/features/scene-capture.md)
 - [音频采集与音画录制](docs/features/audio-feedback.md)
 
 [文档总索引](docs/README.md)另外提供架构、开发环境、测试、发布与私有接口边界。完整命令语法以 `roamer --help` 为准。
@@ -120,7 +124,8 @@ head pose、窗口布局或场景发生变化后，应重新截图再取点。
 
 ## 当前限制
 
-- Roamer 只控制 Apple Vision Pro **Simulator**，不控制真实 Apple Vision Pro。即使 Mac 正通过 Mac Virtual Display／AirPlay 无线投屏到 AVP，也不代表具备 Simulator 控制通道。
+- Roamer 只控制 Apple Vision Pro **Simulator**，不控制真实 Apple Vision Pro。
+  即使 Mac 正通过 Mac Virtual Display／AirPlay 无线投屏到 AVP，也不代表具备 Simulator 控制通道。
 - 最终空间命中仍由 visionOS hit-testing 决定，不能“点穿”前景窗口。
 - `type` 当前只支持已验证的 visionOS English (US) 输入模式下的英文字母、数字和空格。
 - Xcode 27 Apple Vision Pro Simulator 当前不支持通过 Roamer 发送 Command modifier。
@@ -128,7 +133,9 @@ head pose、窗口布局或场景发生变化后，应重新截图再取点。
 
 ## 开发
 
-开发者文档使用中文。从 [AGENTS.md](AGENTS.md) 与 [docs 索引](docs/README.md)开始；唯一的测试完成标准在 [testing.md](docs/testing.md)，负责单元、真实 Simulator、Fixture 和宿主安全验收。
+开发者文档使用中文。从 [AGENTS.md](AGENTS.md) 与 [docs 索引](docs/README.md)开始；
+唯一的测试完成标准在 [testing.md](docs/testing.md)，负责单元、真实 Simulator、
+Fixture 和宿主安全验收。
 
 基础验证：
 

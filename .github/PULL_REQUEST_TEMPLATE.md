@@ -1,4 +1,6 @@
-> 中文优先，英文亦可。当前支持范围、所有权和不变量见 [AGENTS.md](https://github.com/chiimagnus/Roamer/blob/main/AGENTS.md)、[文档索引](https://github.com/chiimagnus/Roamer/blob/main/docs/README.md)。
+> 中文优先，英文亦可。当前支持范围、所有权和不变量见
+> [AGENTS.md](https://github.com/chiimagnus/Roamer/blob/main/AGENTS.md)、
+> [文档索引](https://github.com/chiimagnus/Roamer/blob/main/docs/README.md)。
 
 ## Related issue
 

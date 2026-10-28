@@ -4,7 +4,9 @@ Command-line control for Apple Vision Pro Simulator.
 
 [简体中文](README.zh-CN.md)
 
-Roamer automates a booted Apple Vision Pro Simulator without driving the macOS UI. It can launch apps, send spatial and keyboard input, inspect Accessibility and RealityKit state, and capture Simulator-only audio and video.
+Roamer automates a booted Apple Vision Pro Simulator without driving the macOS UI. It can
+launch apps, send spatial and keyboard input, inspect Accessibility and RealityKit state, and
+capture Simulator-only audio and video.
 
 It does **not** move the Mac pointer, send host keyboard input, open Device Hub, or steal focus.
 
@@ -18,7 +20,8 @@ https://github.com/user-attachments/assets/3fc5e790-6710-4c18-be45-f709901007c5
 
 ### Museum · 6DoF navigation + drag/throw
 
-Walk and turn through visionOS's built-in Museum, then grab and throw a RealityKit demo ball with `roamer drag`.
+Walk and turn through visionOS's built-in Museum, then grab and throw a RealityKit demo ball
+with `roamer drag`.
 
 https://github.com/user-attachments/assets/90f9315e-2f72-4616-9bbd-629760b671a0
 
@@ -30,7 +33,8 @@ https://github.com/user-attachments/assets/90f9315e-2f72-4616-9bbd-629760b671a0
 - visionOS 27+ Apple Vision Pro Simulator
 - exactly one booted Apple Vision Pro Simulator
 
-Roamer uses private Xcode and Simulator interfaces. Earlier Xcode or visionOS Simulator generations are not supported.
+Roamer uses private Xcode and Simulator interfaces. Earlier Xcode or visionOS Simulator
+generations are not supported.
 
 ## Install
 
@@ -38,7 +42,9 @@ Roamer uses private Xcode and Simulator interfaces. Earlier Xcode or visionOS Si
 brew install chiimagnus/tap/roamer
 ```
 
-Homebrew installs a precompiled Apple Silicon binary. Xcode 27 and the visionOS 27 Simulator are still required to operate Roamer, but not to compile it during installation. See [Release details](docs/release.md).
+Homebrew installs a precompiled Apple Silicon binary. Xcode 27 and the visionOS 27 Simulator
+are still required to operate Roamer, but not to compile it during installation. See
+[Release details](docs/release.md).
 
 ## Build from source
 
@@ -99,11 +105,16 @@ Run `roamer --help` for the complete command syntax.
 ## Guides
 
 - [App lifecycle and screenshots](docs/features/simulator-control.md)
-- [Spatial input](docs/features/spatial-input.md) and [keyboard input](docs/features/keyboard-input.md)
-- [Accessibility inspection](docs/features/accessibility.md), [debug overlays](docs/features/debug-overlay.md), and [Scene capture](docs/features/scene-capture.md)
+- [Spatial input](docs/features/spatial-input.md) and
+  [keyboard input](docs/features/keyboard-input.md)
+- [Accessibility inspection](docs/features/accessibility.md),
+  [debug overlays](docs/features/debug-overlay.md), and
+  [Scene capture](docs/features/scene-capture.md)
 - [Audio capture and recording](docs/features/audio-feedback.md)
 
-The [documentation index](docs/README.md) also links developer architecture, setup, testing, release, and private API boundaries. Feature documentation is currently maintained in Chinese; the CLI help is the command syntax source of truth.
+The [documentation index](docs/README.md) also links developer architecture, setup, testing,
+release, and private API boundaries. Feature documentation is currently maintained in Chinese;
+the CLI help is the command syntax source of truth.
 
 ## Coordinate rule
 
@@ -116,19 +127,27 @@ Do not substitute:
 - Accessibility `nativeFrame`;
 - Scene XYZ coordinates or generated scene views.
 
-If the head pose, window layout, or scene changes, take a new screenshot before choosing coordinates again.
+If the head pose, window layout, or scene changes, take a new screenshot before choosing
+coordinates again.
 
 ## Current limits
 
-- Roamer controls Apple Vision Pro **Simulator**, not a physical Apple Vision Pro. A Mac Virtual Display / AirPlay connection to the headset is not a Simulator control connection.
-- Final spatial hit-testing is still performed by visionOS. Roamer cannot click through a foreground window to a hidden one.
-- `type` currently supports letters, digits, and spaces in the verified visionOS English (US) input mode.
-- Xcode 27 Apple Vision Pro Simulator does not currently support the Command modifier through Roamer.
-- Unsupported private interfaces fail explicitly instead of falling back to macOS mouse/keyboard automation, stale data, or guessed coordinates.
+- Roamer controls Apple Vision Pro **Simulator**, not a physical Apple Vision Pro. A Mac Virtual
+  Display / AirPlay connection to the headset is not a Simulator control connection.
+- Final spatial hit-testing is still performed by visionOS. Roamer cannot click through a
+  foreground window to a hidden one.
+- `type` currently supports letters, digits, and spaces in the verified visionOS English (US)
+  input mode.
+- Xcode 27 Apple Vision Pro Simulator does not currently support the Command modifier through
+  Roamer.
+- Unsupported private interfaces fail explicitly instead of falling back to macOS mouse/keyboard
+  automation, stale data, or guessed coordinates.
 
 ## Development
 
-Developer documentation is in Chinese. Start with [AGENTS.md](AGENTS.md) and the [docs index](docs/README.md); the [testing standard](docs/testing.md) owns the full unit, Simulator, Fixture, and host-safety acceptance requirements.
+Developer documentation is in Chinese. Start with [AGENTS.md](AGENTS.md) and the
+[docs index](docs/README.md); the [testing standard](docs/testing.md) owns the full unit,
+Simulator, Fixture, and host-safety acceptance requirements.
 
 Basic verification:
 
