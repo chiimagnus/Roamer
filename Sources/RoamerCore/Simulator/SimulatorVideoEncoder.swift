@@ -4,38 +4,71 @@ import VideoToolbox
 
 /// One hardware compression session. The MOV writer receives compressed
 /// samples, so container interleaving never retains a queue of raw pictures.
-final class SimulatorVideoEncoder {
+final class SimulatorVideoEncoder: @unchecked Sendable {
+    // VT output may arrive on its own thread. Sequence numbers preserve submit
+    // order, and callbacks never touch the MOV writer or hold raw snapshots.
     private final class Output: @unchecked Sendable {
         private let lock = NSLock()
-        private var result: Result<CMReadySampleBuffer<CMSampleBuffer.DynamicContent>, Error>?
+        private var nextSubmitted = 0
+        private var nextOutput = 0
+        private var results: [Int: Result<CMReadySampleBuffer<CMSampleBuffer.DynamicContent>, Error>] = [:]
+        private var drainResult: Result<Void, Error>?
 
-        func store(status: OSStatus, flags: VTEncodeInfoFlags, sample: CMSampleBuffer?) {
+        func didDrain(_ result: Result<Void, Error>) {
+            lock.withLock { drainResult = result }
+        }
+
+        func drainCompleted() throws -> Bool {
+            try lock.withLock {
+                guard let drainResult else { return false }
+                try drainResult.get()
+                return true
+            }
+        }
+
+        var outstanding: Int { lock.withLock { nextSubmitted - nextOutput } }
+
+        func reserve() -> Int {
+            lock.withLock {
+                defer { nextSubmitted += 1 }
+                return nextSubmitted
+            }
+        }
+
+        func store(index: Int, status: OSStatus, flags: VTEncodeInfoFlags, sample: CMSampleBuffer?) {
             lock.withLock {
                 if status != noErr {
-                    result = .failure(RoamerError.message("实时视频编码失败：\(status)"))
+                    results[index] = .failure(RoamerError.message("实时视频编码失败：\(status)"))
                 } else if flags.contains(.frameDropped) || sample == nil {
-                    result = .failure(RoamerError.message("硬件编码器未输出视频帧"))
+                    results[index] = .failure(RoamerError.message("硬件编码器未输出视频帧"))
                 } else if let sample {
-                    // The callback delivers completed, immutable compressed data.
                     nonisolated(unsafe) let ownedSample = sample
-                    result = .success(CMReadySampleBuffer(unsafeBuffer: ownedSample))
+                    results[index] = .success(CMReadySampleBuffer(unsafeBuffer: ownedSample))
                 }
             }
         }
 
-        func take() throws -> CMReadySampleBuffer<CMSampleBuffer.DynamicContent> {
+        func takeReady() throws -> [CMReadySampleBuffer<CMSampleBuffer.DynamicContent>] {
             try lock.withLock {
-                guard let result else {
-                    throw RoamerError.message("硬件编码完成后缺少视频样本")
+                var ready: [CMReadySampleBuffer<CMSampleBuffer.DynamicContent>] = []
+                while let result = results.removeValue(forKey: nextOutput) {
+                    nextOutput += 1
+                    ready.append(try result.get())
                 }
-                return try result.get()
+                return ready
             }
         }
     }
 
+    private let output = Output()
+    private let onOutput: @Sendable () -> Void
+    var outstanding: Int { output.outstanding }
+
     private let session: VTCompressionSession
 
-    init(snapshot: SimulatorFramebufferSnapshot, codec: SimulatorRecordingOptions.Codec) throws {
+    init(snapshot: SimulatorFramebufferSnapshot, codec: SimulatorRecordingOptions.Codec,
+         onOutput: @escaping @Sendable () -> Void) throws {
+        self.onOutput = onOutput
         var session: VTCompressionSession?
         try Self.check(VTCompressionSessionCreate(
             allocator: kCFAllocatorDefault, width: Int32(snapshot.width), height: Int32(snapshot.height),
@@ -51,7 +84,7 @@ final class SimulatorVideoEncoder {
             try Self.check(VTSessionSetProperties(session, propertyDictionary: [
                 kVTCompressionPropertyKey_RealTime: true,
                 kVTCompressionPropertyKey_AllowFrameReordering: false,
-                kVTCompressionPropertyKey_MaxFrameDelayCount: 0,
+                kVTCompressionPropertyKey_MaxFrameDelayCount: 3,
                 kVTCompressionPropertyKey_ExpectedFrameRate: snapshot.framesPerSecond,
                 kVTCompressionPropertyKey_AverageBitRate: bitrate,
                 kVTCompressionPropertyKey_DataRateLimits: [max(1, bitrate * 3 / 16), 1],
@@ -68,20 +101,38 @@ final class SimulatorVideoEncoder {
 
     deinit { VTCompressionSessionInvalidate(session) }
 
-    func encode(_ pixels: CVPixelBuffer, at time: CMTime, duration: CMTime) throws
-        -> CMReadySampleBuffer<CMSampleBuffer.DynamicContent> {
-        let output = Output()
+    func submit(_ pixels: CVPixelBuffer, at time: CMTime, duration: CMTime) throws {
+        let index = output.reserve()
+        let output = self.output
+        let notify = onOutput
         try Self.check(VTCompressionSessionEncodeFrame(
             session, imageBuffer: pixels, presentationTimeStamp: time,
             duration: duration, frameProperties: nil, infoFlagsOut: nil
         ) { status, flags, sample in
-            output.store(status: status, flags: flags, sample: sample)
+            output.store(index: index, status: status, flags: flags, sample: sample)
+            notify()
         }, "提交实时视频帧")
-        // Complete only this frame. The owned pixel can be recycled after
-        // this returns; there is no dependency on movie writer readiness.
-        try Self.check(VTCompressionSessionCompleteFrames(session, untilPresentationTimeStamp: time),
-                       "完成实时视频帧")
-        return try output.take()
+    }
+
+    func takeReady() throws -> [CMReadySampleBuffer<CMSampleBuffer.DynamicContent>] {
+        try output.takeReady()
+    }
+
+    func beginDrain() {
+        // Submission has ended. The drain owns the encoder until the native
+        // call returns; it cannot block the movie writer or its cancellation.
+        DispatchQueue.global(qos: .userInitiated).async { [self] in
+            let result = Result {
+                try Self.check(VTCompressionSessionCompleteFrames(session, untilPresentationTimeStamp: .invalid),
+                               "排空实时视频编码器")
+            }
+            output.didDrain(result)
+            onOutput()
+        }
+    }
+
+    func drainCompleted() throws -> Bool {
+        try output.drainCompleted()
     }
 
     private static func check(_ status: OSStatus, _ operation: String) throws {

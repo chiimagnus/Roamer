@@ -8,7 +8,8 @@ struct CLI {
     roamer record <duration-sec> <new-output-dir> [--size WIDTHxHEIGHT] [--fps N]
                   [--codec hevc|h264] [--bitrate BPS] [--native] [--keep-raw]
       默认最大 1920x1080、30 fps、HEVC、目标视频码率 4000000 bit/s；不放大源画面。
-      --native 使用原始像素尺寸及显示刷新率作为目标；仍实时有损编码，可指定 codec。
+      --native 使用原始像素尺寸及显示刷新率；仍实时有损编码，可指定 codec。
+      --fps 不能超过实际 Simulator 显示刷新率；不补帧。
       --keep-raw 保留原始 PCM WAV；不会生成中间视频。
       recording.json 进入 recording 后，对本次 roamer 进程发送 SIGUSR1 可正常提前结束。
       SIGINT/SIGTERM 取消录制。

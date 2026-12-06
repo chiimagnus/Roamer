@@ -1,4 +1,5 @@
 import CoreAudio
+import CoreMedia
 import Darwin
 import Foundation
 
@@ -115,6 +116,12 @@ final class SimulatorRecording: @unchecked Sendable {
                 self.movie = movie
                 audioCapture = audio
             }
+            try framebuffer.startFrames(on: movie.frameQueue, frame: { [weak movie] in
+                movie?.frameArrived()
+            }, invalidated: { [weak movie] reason in
+                movie?.fail(RoamerError.message(reason))
+            })
+            defer { framebuffer.stopFrames() }
             audioReady = try audio.start()
             try movie.waitReady()
             try lock.withLock {
@@ -123,20 +130,24 @@ final class SimulatorRecording: @unchecked Sendable {
                 _ = try write(state: .recording)
             }
             let captured = try audio.waitUntilComplete()
+            framebuffer.stopFrames()
             try lock.withLock {
                 try checkInterruptionLocked()
                 phase = .finishing
             }
-            guard let capturedSeconds = captured.actualDurationSeconds,
-                  capturedSeconds.isFinite, capturedSeconds > 0 else {
-                throw RoamerError.message("没有有效的实际录制音频时间窗")
+            guard let frames = captured.frameCount, frames > 0, frames <= UInt64(Int64.max),
+                  let rate = captured.format?.sampleRate, rate > 0, rate <= Double(Int32.max),
+                  rate.rounded() == rate else {
+                throw RoamerError.message("录制缺少实际 PCM 样本时间窗")
             }
-            let duration = min(requestedDurationSeconds, capturedSeconds)
-            completionReason = capturedSeconds < requestedDurationSeconds
-                ? .requestedCompletion : .durationReached
-            statistics = try await movie.finish(at: duration)
+            let target = try CoreAudioProcessTap.targetFrameCount(
+                durationSeconds: requestedDurationSeconds, sampleRate: rate
+            )
+            completionReason = frames < target ? .requestedCompletion : .durationReached
+            let end = CMTime(value: Int64(frames), timescale: Int32(rate))
+            statistics = try await movie.finish(atFrameCount: frames)
             let info = try await SimulatorRecordedMedia.validate(
-                partialURL, durationSeconds: duration, targetFramesPerSecond: snapshot.framesPerSecond
+                partialURL, duration: end, targetFramesPerSecond: snapshot.framesPerSecond
             )
             guard info.video?.width == snapshot.width, info.video?.height == snapshot.height,
                   info.video?.codec == (options.codec == .hevc ? "hvc1" : "avc1") else {
@@ -145,6 +156,7 @@ final class SimulatorRecording: @unchecked Sendable {
             try checkInterruption()
             return try lock.withLock {
                 try checkInterruptionLocked()
+                try audio.releaseReceiptSpace()
                 try FileManager.default.moveItem(at: partialURL, to: finalURL)
                 finalInfo = info
                 _ = try write(state: .finalizing)
@@ -167,6 +179,11 @@ final class SimulatorRecording: @unchecked Sendable {
                 failures.append(String(describing: error))
             }
             movie?.cancel()
+            do {
+                try audioCapture?.releaseReceiptSpace()
+            } catch {
+                failures.append("释放清单预留空间失败：\(error)")
+            }
             let failure = failures.joined(separator: "；")
             do {
                 _ = try write(state: .failed, failure: failure)

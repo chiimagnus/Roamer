@@ -210,6 +210,37 @@ final class SimulatorRecordingTests: XCTestCase {
         XCTAssertEqual(fitted.height, 90)
     }
 
+    func testFPSAboveSourceRefreshRateIsRejected() throws {
+        let source = try makeSurface(width: 320, height: 180)
+        XCTAssertThrowsError(try makeSnapshot(source, options: .init(framesPerSecond: 120)))
+    }
+
+    func testShortMovieUsesPrecedingFrameAndExactPCMTimescale() async throws {
+        for frames in [1, 48, 960, 48_048] {
+            let directory = try temporaryMediaDirectory()
+            let source = try makeSurface(width: 160, height: 90)
+            try paint(source, value: 130)
+            let seconds = Double(frames) / 48_000
+            let movie = try makeMovie(source: source, directory: directory, requested: seconds)
+            defer { movie.cancel() }
+            try movie.prepareAudio(stream)
+            let origin = AudioGetCurrentHostTime()
+            // No subsequent video notification: the already displayed image
+            // is the initial frame, even for a single sample capture.
+            for offset in stride(from: 0, to: frames, by: 480) {
+                try feed(movie, startingFrame: offset, frames: min(480, frames - offset), origin: origin)
+            }
+            movie.endAudio()
+            try movie.waitReady()
+            let stats = try await movie.finish(atFrameCount: UInt64(frames))
+            XCTAssertEqual(stats.videoFrames, 1)
+            let output = directory.appendingPathComponent("recording.partial.mov")
+            let end = CMTime(value: Int64(frames), timescale: 48_000)
+            let info = try await SimulatorRecordedMedia.validate(output, duration: end, targetFramesPerSecond: 15)
+            XCTAssertEqual(info.durationSeconds, seconds, accuracy: 1e-12)
+        }
+    }
+
     func testHEVCLiveMovieContainsMovingPixelsAndPCM() async throws {
         try await verifyLiveMovie(codec: .hevc, requested: 1.5, actual: 1.5)
     }
@@ -230,6 +261,41 @@ final class SimulatorRecordingTests: XCTestCase {
         XCTAssertThrowsError(try feed(movie, startingFrame: 480, frames: 480, origin: origin + AudioConvertNanosToHostTime(100_000_000)))
     }
 
+    func testTruncatedTailRetainsOriginalHALClockTolerance() throws {
+        let directory = try temporaryMediaDirectory()
+        let movie = try makeMovie(source: makeSurface(width: 160, height: 90), directory: directory)
+        defer { movie.cancel() }
+        try movie.prepareAudio(stream)
+        let origin = AudioGetCurrentHostTime()
+        try feed(movie, startingFrame: 0, frames: 1024, origin: origin)
+        try feed(movie, startingFrame: 1024, frames: 1,
+                 origin: origin + AudioConvertNanosToHostTime(30_000_000), halFrames: 1024)
+    }
+
+    func testUnchangedFramebufferWithoutNotificationsCanRecordSilenceOrAudio() async throws {
+        let directory = try temporaryMediaDirectory()
+        let source = try makeSurface(width: 160, height: 90)
+        try paint(source, value: 130)
+        let movie = try makeMovie(source: source, directory: directory, requested: 5.5)
+        defer { movie.cancel() }
+        try movie.prepareAudio(stream)
+        let origin = AudioGetCurrentHostTime()
+        let start = ContinuousClock.now
+        let frames = 264_000
+        for offset in stride(from: 0, to: frames, by: 4_800) {
+            try await ContinuousClock().sleep(until: start + .seconds(Double(offset) / 48_000))
+            try feed(movie, startingFrame: offset, frames: 4_800, origin: origin)
+        }
+        movie.endAudio()
+        try movie.waitReady()
+        let stats = try await movie.finish(atFrameCount: UInt64(frames))
+        XCTAssertEqual(stats.videoFrames, 1)
+        let output = directory.appendingPathComponent("recording.partial.mov")
+        _ = try await SimulatorRecordedMedia.validate(
+            output, duration: CMTime(value: Int64(frames), timescale: 48_000), targetFramesPerSecond: 15
+        )
+    }
+
     func testNoncontiguousAudioFrameCountIsRejected() throws {
         let directory = try temporaryMediaDirectory()
         let source = try makeSurface(width: 160, height: 90)
@@ -247,7 +313,7 @@ final class SimulatorRecordingTests: XCTestCase {
         movie.requestInterruption()
         XCTAssertThrowsError(try movie.waitReady())
         do {
-            _ = try await movie.finish(at: 1)
+            _ = try await movie.finish(atFrameCount: 48_000)
             XCTFail("interrupted writer must not finish")
         } catch {}
         XCTAssertFalse(FileManager.default.fileExists(atPath: directory.appendingPathComponent("recording.mov").path))
@@ -327,7 +393,7 @@ final class SimulatorRecordingTests: XCTestCase {
         )
     }
 
-    private func feed(_ movie: SimulatorLiveMovie, startingFrame: Int, frames: Int, origin: UInt64) throws {
+    private func feed(_ movie: SimulatorLiveMovie, startingFrame: Int, frames: Int, origin: UInt64, halFrames: Int? = nil) throws {
         var samples = [Float](repeating: 0, count: frames * 2)
         for i in 0..<frames {
             let sample = 0.2 * sin(Float(startingFrame + i) * 2 * .pi * 997 / 48_000)
@@ -338,7 +404,7 @@ final class SimulatorRecordingTests: XCTestCase {
             var list = AudioBufferList(mNumberBuffers: 1, mBuffers: AudioBuffer(
                 mNumberChannels: 2, mDataByteSize: UInt32(data.count), mData: data.baseAddress
             ))
-            try movie.enqueueAudio(&list, frames: UInt64(frames), startingFrame: UInt64(startingFrame),
+            try movie.enqueueAudio(&list, frames: UInt64(frames), halFrames: UInt64(halFrames ?? frames), startingFrame: UInt64(startingFrame),
                                    hostTime: origin + AudioConvertNanosToHostTime(UInt64(startingFrame) * 1_000_000_000 / 48_000))
         }
     }
@@ -359,12 +425,13 @@ final class SimulatorRecordingTests: XCTestCase {
             try await clock.sleep(until: start + .seconds(Double(offset) / 48_000))
             if offset == frames / 2 { try paint(source, value: 220) }
             try feed(movie, startingFrame: offset, frames: min(480, frames - offset), origin: origin)
+            movie.frameQueue.sync { movie.frameArrived() }
         }
         movie.endAudio()
         try movie.waitReady()
-        let statistics = try await movie.finish(at: actual)
+        let statistics = try await movie.finish(atFrameCount: UInt64(frames))
         let output = directory.appendingPathComponent("recording.partial.mov")
-        let info = try await SimulatorRecordedMedia.validate(output, durationSeconds: actual, targetFramesPerSecond: 15)
+        let info = try await SimulatorRecordedMedia.validate(output, duration: CMTime(value: Int64(frames), timescale: 48_000), targetFramesPerSecond: 15)
         XCTAssertEqual(info.videoTrackCount, 1)
         XCTAssertEqual(info.audioTrackCount, 1)
         XCTAssertEqual(info.video?.width, 160)

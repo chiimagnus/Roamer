@@ -91,10 +91,10 @@ Record ten seconds of Simulator video and audio:
 roamer record 10 /tmp/roamer-recording
 ```
 
-Roamer reads the Simulator framebuffer directly, scales before hardware encoding,
+Roamer follows native Simulator frame notifications, scales before hardware encoding,
 and writes video and Simulator-only PCM into one MOV in real time. No intermediate
 video or second encoding pass. The default targets 1920×1080, 30 fps and HEVC.
-Use native dimensions/refresh rate or retain diagnostic WAV audio if needed:
+Use native dimensions/refresh rate or retain diagnostic WAV audio if needed. Custom fps must not exceed the source refresh rate:
 
 ```bash
 roamer record 10 /tmp/roamer-native --native --keep-raw

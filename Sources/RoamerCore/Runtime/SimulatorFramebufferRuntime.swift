@@ -2,12 +2,22 @@ import Foundation
 import IOSurface
 import CoreVideo
 import ObjectiveC.runtime
+import Darwin
 
 @objc private protocol FramebufferRenderableMessaging {
     @objc var framebufferSurface: AnyObject? { get }
 }
 @objc private protocol FramebufferScreenMessaging {
     @objc var screenProperties: AnyObject? { get }
+    @objc(registerScreenCallbacksWithUUID:callbackQueue:frameCallback:surfacesChangedCallback:propertiesChangedCallback:)
+    func registerFrames(
+        _ id: NSUUID, queue: DispatchQueue,
+        frame: @escaping @Sendable () -> Void,
+        surfaces: @escaping @Sendable (AnyObject?, AnyObject?) -> Void,
+        properties: @escaping @Sendable (AnyObject?) -> Void
+    )
+    @objc(unregisterScreenCallbacksWithUUID:)
+    func unregisterFrames(_ id: NSUUID)
 }
 @objc private protocol FramebufferStateMessaging {
     @objc var displayClass: UInt16 { get }
@@ -21,8 +31,8 @@ import ObjectiveC.runtime
     @objc var refreshRate: UInt32 { get }
 }
 
-/// Read-only access to the one integrated AVP framebuffer. Never subscribes to
-/// or changes Device Hub's display configuration.
+/// Read-only access and native frame notifications from the integrated AVP
+/// framebuffer. Registration belongs to this recording only.
 final class SimulatorFramebufferRuntime {
     struct Format: Codable, Equatable, Sendable {
         let width: Int
@@ -39,6 +49,7 @@ final class SimulatorFramebufferRuntime {
     private let screen: FramebufferScreenMessaging
     private let screenID: UInt32
     private let screenUUID: NSUUID
+    private var subscription: (id: NSUUID, queue: DispatchQueue)?
     let surface: IOSurfaceRef
     let format: Format
 
@@ -74,7 +85,10 @@ final class SimulatorFramebufferRuntime {
         ])
         let screenProtocol = try PrivateRuntime.requireProtocol("SimScreen", methods: [
             ("screenProperties", "@16@0:8"),
+            ("registerScreenCallbacksWithUUID:callbackQueue:frameCallback:surfacesChangedCallback:propertiesChangedCallback:", "v56@0:8@16@24@?32@?40@?48"),
+            ("unregisterScreenCallbacksWithUUID:", "v24@0:8@16"),
         ])
+        try Self.requireFrameCallbackABI(screenProtocol)
         try PrivateRuntime.requireConformance(descriptor, to: surfaceProtocol, name: "SimDisplayIOSurfaceRenderable")
         try PrivateRuntime.requireConformance(descriptor, to: screenProtocol, name: "SimScreen")
         renderable = unsafeBitCast(descriptor, to: FramebufferRenderableMessaging.self)
@@ -88,6 +102,48 @@ final class SimulatorFramebufferRuntime {
         surface = try Self.surface(of: renderable)
         format = try Self.format(of: surface, properties: properties)
         try verifyIdentity()
+    }
+
+    private static func requireFrameCallbackABI(_ proto: Protocol) throws {
+        typealias ExtendedEncoding = @convention(c) (
+            UnsafeRawPointer, Selector, Bool, Bool
+        ) -> UnsafePointer<CChar>?
+        guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_protocol_getMethodTypeEncoding") else {
+            throw RoamerError.message("Objective-C runtime 缺少扩展协议 ABI 查询")
+        }
+        let encoding = unsafeBitCast(symbol, to: ExtendedEncoding.self)
+        let selector = NSSelectorFromString(
+            "registerScreenCallbacksWithUUID:callbackQueue:frameCallback:surfacesChangedCallback:propertiesChangedCallback:"
+        )
+        let expected = #"v56@0:8@"NSUUID"16@"NSObject<OS_dispatch_queue>"24@?<v@?>32@?<v@?@"IOSurface"@"IOSurface">40@?<v@?@"<SimScreenProperties>">48"#
+        guard let actual = encoding(UnsafeRawPointer(Unmanaged.passUnretained(proto).toOpaque()), selector, true, true),
+              String(cString: actual) == expected else {
+            throw RoamerError.message("SimScreen 原生帧通知 block ABI 已改变")
+        }
+    }
+
+    func startFrames(
+        on queue: DispatchQueue, frame: @escaping @Sendable () -> Void,
+        invalidated: @escaping @Sendable (String) -> Void
+    ) throws {
+        guard subscription == nil else { throw RoamerError.message("Simulator 帧通知已注册") }
+        let id = NSUUID()
+        let surfaceID = IOSurfaceGetID(surface)
+        subscription = (id, queue)
+        screen.registerFrames(id, queue: queue, frame: frame, surfaces: { raw, _ in
+            guard let raw, CFGetTypeID(raw) == IOSurfaceGetTypeID(),
+                  IOSurfaceGetID(unsafeDowncast(raw, to: IOSurfaceRef.self)) == surfaceID else {
+                invalidated("Simulator 录制期间 framebuffer 已改变")
+                return
+            }
+        }, properties: { _ in })
+    }
+
+    func stopFrames() {
+        guard let subscription else { return }
+        self.subscription = nil
+        screen.unregisterFrames(subscription.id)
+        subscription.queue.sync {}
     }
 
     private static func properties(of screen: FramebufferScreenMessaging) throws -> FramebufferPropertiesMessaging {

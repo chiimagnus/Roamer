@@ -16,6 +16,7 @@ final class SimulatorFramebufferSnapshot {
     let width: Int
     let height: Int
     let framesPerSecond: Int
+    let sourceRefreshRate: Double
     let averageBitRate: Int
     let colorPrimaries: String
     let transferFunction: String
@@ -48,7 +49,12 @@ final class SimulatorFramebufferSnapshot {
         guard width >= 2, height >= 2 else {
             throw RoamerError.message("保持比例后的录制尺寸不足两个像素")
         }
-        framesPerSecond = options.framesPerSecond ?? Int(format.refreshRate.rounded())
+        sourceRefreshRate = format.refreshRate
+        let nativeRate = Int(format.refreshRate.rounded())
+        if let requested = options.framesPerSecond, requested > nativeRate {
+            throw RoamerError.message("请求帧率 \(requested) FPS 超过 Simulator 原生刷新率 \(nativeRate) Hz")
+        }
+        framesPerSecond = options.framesPerSecond ?? nativeRate
         // Native means original pixel dimensions/cadence, not lossless video.
         // Use the same target bits per pixel per frame as the compact default.
         averageBitRate = options.averageBitRate ?? Int(min(

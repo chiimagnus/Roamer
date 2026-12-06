@@ -80,7 +80,7 @@ Simulator 工作区或 debugger 做破坏性重置。空间动作不自动重放
 | observe --debug | screenshot 看到平台 XYZ／Bounds，原本已开启的覆盖项保留，正常及异常路径恢复 |
 | scene | 与独立 spatial oracle 一致的实体、parent transform、bounds、索引与四张可读几何图；无残留 debugger／临时资产 |
 | audio status／capture | 当前 HostRoute、Simulator 997 Hz tone 与宿主干扰隔离；route 未改变，SIGINT 后无 tap 残留 |
-| record | 单次实时编码的最终 A/V 可解码，时长／host-time 同步，实际帧数、帧间隔和资源峰值；真实提前完成、取消、音源退出与资源释放；无中间视频，保留 WAV 选项和清单一致 |
+| record | 单次实时编码的最终 A/V 可解码，时长／host-time 同步，实际帧数、帧间隔和资源峰值；真实提前完成、取消、音源退出与资源释放；无中间视频，保留 WAV 选项和清单一致；独立小容量卷写满后仍能发布 failed 清单 |
 | reboot 与宿主 | 同一 UDID 的新 boot、旧状态失效；macOS 前台、指针和非本轮音频设备不受影响 |
 
 `observe` 截图与 AX、`scene` 捕获与截图不是原子同帧；

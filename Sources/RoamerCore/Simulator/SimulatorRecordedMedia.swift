@@ -19,10 +19,10 @@ enum SimulatorRecordedMedia {
     }
 
     static func validate(
-        _ outputURL: URL, durationSeconds: Double, targetFramesPerSecond: Int
+        _ outputURL: URL, duration: CMTime, targetFramesPerSecond: Int
     ) async throws -> MediaInfo {
         let info = try await Self.inspect(outputURL)
-        guard info.videoTrackCount > 0, info.audioTrackCount > 0 else {
+        guard info.videoTrackCount == 1, info.audioTrackCount == 1 else {
             throw RoamerError.message("最终 recording 缺少 video 或 audio track")
         }
         // Decode actual media rather than treating a track table as a movie.
@@ -42,19 +42,20 @@ enum SimulatorRecordedMedia {
             throw RoamerError.message("最终 recording 媒体格式无效")
         }
         let frameTolerance = 1 / Double(targetFramesPerSecond) + 0.000_001
-        let audioTolerance = 1 / audioDescription.mSampleRate + 0.000_001
-        guard abs(outputVideoRange.start.seconds) <= frameTolerance,
-              abs(outputVideoRange.end.seconds - durationSeconds) <= frameTolerance,
-              abs(outputAudioRange.start.seconds) <= audioTolerance,
-              abs(outputAudioRange.end.seconds - durationSeconds) <= audioTolerance,
-              abs(info.durationSeconds - durationSeconds) <= frameTolerance else {
+        guard audioDescription.mSampleRate == Double(duration.timescale),
+              outputVideoRange.start.seconds >= 0,
+              outputVideoRange.start.seconds <= frameTolerance,
+              CMTimeCompare(outputVideoRange.end, duration) == 0,
+              CMTimeCompare(outputAudioRange.start, .zero) == 0,
+              CMTimeCompare(outputAudioRange.end, duration) == 0,
+              CMTimeCompare(try await asset.load(.duration), duration) == 0 else {
             throw RoamerError.message("最终 recording 未覆盖预期同步时间窗")
         }
         let generator = AVAssetImageGenerator(asset: asset)
         generator.appliesPreferredTrackTransform = true
         _ = try await generator.image(at: outputVideoRange.start)
         _ = try await generator.image(at: CMTime(
-            seconds: max(0, outputVideoRange.end.seconds - frameTolerance),
+            seconds: max(outputVideoRange.start.seconds, outputVideoRange.end.seconds - frameTolerance),
             preferredTimescale: 1_000_000_000
         ))
         let reader = try AVAssetReader(asset: asset)
