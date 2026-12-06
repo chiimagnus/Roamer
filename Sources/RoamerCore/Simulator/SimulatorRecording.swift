@@ -2,13 +2,21 @@ import CoreAudio
 import Darwin
 import Foundation
 
-@available(macOS 14.2, *)
 final class SimulatorRecording: @unchecked Sendable {
     enum State: String, Codable, Sendable {
         case preparing
         case recording
         case completed
         case failed
+    }
+
+    enum CompletionReason: String, Codable, Sendable {
+        case durationReached
+        case requestedCompletion
+    }
+
+    private enum CapturePhase {
+        case preparing, capturing, finishing, finished
     }
 
     struct Manifest: Codable, Equatable, Sendable {
@@ -29,6 +37,7 @@ final class SimulatorRecording: @unchecked Sendable {
         let rawVideoDurationSeconds: Double?
         let rawAudioDurationSeconds: Double?
         let finalDurationSeconds: Double?
+        let completionReason: CompletionReason?
         let startedAt: Date
         let finishedAt: Date?
         let failure: String?
@@ -55,6 +64,9 @@ final class SimulatorRecording: @unchecked Sendable {
     private var muxer: SimulatorRecordingMuxer?
     private var interruptionRequested = false
     private var finalized = false
+    private var phase: CapturePhase = .preparing
+    private var captureFailure: String?
+    private var completionReason: CompletionReason?
 
     private var videoReady: VideoCapture.Ready?
     private var audioReady: SimulatorAudioCapture.Ready?
@@ -87,13 +99,24 @@ final class SimulatorRecording: @unchecked Sendable {
     }
 
     func run() async throws -> Manifest {
+        try await withTaskCancellationHandler {
+            try await capture()
+        } onCancel: {
+            requestInterruption()
+        }
+    }
+
+    private func capture() async throws -> Manifest {
         try writeManifest(state: .preparing)
 
         do {
             try checkInterruption()
             let videoCapture = try VideoCapture(
                 udid: device.udid,
-                outputURL: videoURL
+                outputURL: videoURL,
+                onUnexpectedExit: { [weak self] reason in
+                    self?.failCapture(reason)
+                }
             )
             let interruptVideo = interruptionLock.withLock {
                 self.videoCapture = videoCapture
@@ -127,10 +150,27 @@ final class SimulatorRecording: @unchecked Sendable {
                 videoReadyHostTime: videoReady.hostTime,
                 audioFirstSampleHostTime: audioReady.firstSampleHostTime
             )
-            try writeManifest(state: .recording)
+            try interruptionLock.withLock {
+                try checkInterruptionLocked()
+                phase = .capturing
+                try writeManifest(state: .recording)
+            }
 
-            _ = try audioCapture.waitUntilComplete()
+            let capturedAudio = try audioCapture.waitUntilComplete()
+            try interruptionLock.withLock {
+                phase = .finishing
+                try checkInterruptionLocked()
+            }
             try videoCapture.stop()
+            try checkInterruption()
+
+            guard let capturedSeconds = capturedAudio.actualDurationSeconds,
+                  capturedSeconds.isFinite, capturedSeconds > 0 else {
+                throw RoamerError.message("没有有效的实际录制音频时间窗")
+            }
+            let duration = min(requestedDurationSeconds, capturedSeconds)
+            completionReason = capturedSeconds < requestedDurationSeconds
+                ? .requestedCompletion : .durationReached
 
             videoInfo = try await SimulatorRecordingMuxer.inspect(videoURL)
             audioInfo = try await SimulatorRecordingMuxer.inspect(audioURL)
@@ -153,25 +193,60 @@ final class SimulatorRecording: @unchecked Sendable {
                 audioURL: audioURL,
                 outputURL: finalURL,
                 videoTrimStartSeconds: videoTrimStartSeconds,
-                durationSeconds: requestedDurationSeconds
+                durationSeconds: duration
             )
 
-            let manifest = makeManifest(state: .completed, failure: nil)
-            try write(manifest)
-            finalized = true
-            return manifest
+            return try interruptionLock.withLock {
+                try checkInterruptionLocked()
+                let manifest = makeManifest(state: .completed, failure: nil)
+                try write(manifest)
+                finalized = true
+                phase = .finished
+                return manifest
+            }
         } catch {
+            let primary = interruptionLock.withLock {
+                phase = .finishing
+                return captureFailure ?? String(describing: error)
+            }
             let cleanupFailures = cleanupOwnedResources()
-            let failure = cleanupFailures.isEmpty
-                ? String(describing: error)
-                : "\(error)；cleanup：\(cleanupFailures.joined(separator: "；"))"
-            await markFailed(failure)
-            throw error
+            let failure = ([primary] + cleanupFailures).joined(separator: "；")
+            do {
+                try await markFailed(failure)
+            } catch {
+                throw RoamerError.message("\(failure)；写入录制失败清单：\(error)")
+            }
+            throw RoamerError.message(failure)
         }
+    }
+
+    func requestCompletion() {
+        let (owner, tooEarly) = interruptionLock.withLock {
+            switch phase {
+            case .preparing: return (nil as SimulatorAudioCapture?, true)
+            case .capturing: return (audioCapture, false)
+            case .finishing, .finished: return (nil, false)
+            }
+        }
+        if tooEarly {
+            failCapture("录制尚未 ready，不能正常完成")
+        } else {
+            owner?.requestCompletion()
+        }
+    }
+
+    private func failCapture(_ reason: String) {
+        interruptionLock.withLock {
+            if captureFailure == nil { captureFailure = reason }
+        }
+        requestInterruption()
     }
 
     func requestInterruption() {
         let owners = interruptionLock.withLock {
+            guard phase != .finished else {
+                return (nil as SimulatorAudioCapture?, nil as VideoCapture?, nil as SimulatorRecordingMuxer?)
+            }
             interruptionRequested = true
             return (audioCapture, videoCapture, muxer)
         }
@@ -199,7 +274,12 @@ final class SimulatorRecording: @unchecked Sendable {
     }
 
     private func checkInterruption() throws {
-        if interruptionLock.withLock({ interruptionRequested }) {
+        try interruptionLock.withLock { try checkInterruptionLocked() }
+    }
+
+    private func checkInterruptionLocked() throws {
+        if let captureFailure { throw RoamerError.message(captureFailure) }
+        if interruptionRequested || Task.isCancelled {
             throw RoamerError.message("Simulator recording 已被中断")
         }
     }
@@ -227,16 +307,17 @@ final class SimulatorRecording: @unchecked Sendable {
         return failures
     }
 
-    private func markFailed(_ failure: String) async {
+    private func markFailed(_ failure: String) async throws {
         guard !finalized else { return }
-        finalized = true
         if videoInfo == nil {
             videoInfo = try? await SimulatorRecordingMuxer.inspect(videoURL)
         }
         if audioInfo == nil {
             audioInfo = try? await SimulatorRecordingMuxer.inspect(audioURL)
         }
-        try? write(makeManifest(state: .failed, failure: failure))
+        try write(makeManifest(state: .failed, failure: failure))
+        finalized = true
+        interruptionLock.withLock { phase = .finished }
     }
 
     private func writeManifest(state: State) throws {
@@ -264,6 +345,7 @@ final class SimulatorRecording: @unchecked Sendable {
             rawVideoDurationSeconds: videoInfo?.durationSeconds,
             rawAudioDurationSeconds: audioInfo?.durationSeconds,
             finalDurationSeconds: finalInfo?.durationSeconds,
+            completionReason: state == .completed ? completionReason : nil,
             startedAt: startedAt,
             finishedAt: state == .completed || state == .failed ? Date() : nil,
             failure: failure
@@ -278,7 +360,6 @@ final class SimulatorRecording: @unchecked Sendable {
     }
 }
 
-@available(macOS 14.2, *)
 private final class VideoCapture: @unchecked Sendable {
     struct Ready: Equatable, Sendable {
         let pid: Int32
@@ -293,6 +374,7 @@ private final class VideoCapture: @unchecked Sendable {
 
     private let udid: String
     private let outputURL: URL
+    private let onUnexpectedExit: @Sendable (String) -> Void
     private let lock = NSLock()
     private let readySemaphore = DispatchSemaphore(value: 0)
     private let exitSemaphore = DispatchSemaphore(value: 0)
@@ -310,7 +392,10 @@ private final class VideoCapture: @unchecked Sendable {
     private var stderrTail = Data()
     private var readerError: String?
 
-    init(udid: String, outputURL: URL) throws {
+    init(
+        udid: String, outputURL: URL,
+        onUnexpectedExit: @escaping @Sendable (String) -> Void
+    ) throws {
         guard !udid.isEmpty else {
             throw RoamerError.message("recordVideo Simulator UDID 不能为空")
         }
@@ -319,6 +404,7 @@ private final class VideoCapture: @unchecked Sendable {
         }
         self.udid = udid
         self.outputURL = outputURL
+        self.onUnexpectedExit = onUnexpectedExit
     }
 
     func start() throws -> Ready {
@@ -332,8 +418,8 @@ private final class VideoCapture: @unchecked Sendable {
         ]
         process.standardOutput = FileHandle.nullDevice
         process.standardError = pipe
-        process.terminationHandler = { [weak self] _ in
-            self?.finishProcess()
+        process.terminationHandler = { [weak self] process in
+            self?.finishProcess(status: process.terminationStatus)
         }
 
         do {
@@ -355,7 +441,6 @@ private final class VideoCapture: @unchecked Sendable {
 
         guard readySemaphore.wait(timeout: .now() + Self.startupTimeout) == .success else {
             requestInterruption()
-            _ = try? stop()
             throw RoamerError.message("等待 simctl recordVideo 的 Recording started 超时")
         }
 
@@ -367,11 +452,9 @@ private final class VideoCapture: @unchecked Sendable {
         lock.unlock()
 
         if let readerError {
-            _ = try? stop()
             throw RoamerError.message("读取 simctl recordVideo stderr 失败：\(readerError)")
         }
         guard markerSeen, let hostTime else {
-            _ = try? stop()
             throw RoamerError.message(
                 "simctl recordVideo 未进入 recording：\(tail)"
             )
@@ -399,10 +482,12 @@ private final class VideoCapture: @unchecked Sendable {
         let alreadyFinished = processFinished
         let process = self.process
         lock.unlock()
+        // Process.run can fail before any child is owned.
+        guard let process else { return }
 
         if !alreadyFinished {
             guard exitSemaphore.wait(timeout: .now() + Self.terminationTimeout) == .success else {
-                if let process, process.isRunning {
+                if process.isRunning {
                     kill(process.processIdentifier, SIGKILL)
                 }
                 _ = exitSemaphore.wait(timeout: .now() + .seconds(3))
@@ -419,8 +504,8 @@ private final class VideoCapture: @unchecked Sendable {
             throw RoamerError.message("simctl recordVideo stderr reader 没有结束")
         }
 
-        guard let process else {
-            throw RoamerError.message("simctl recordVideo process 不存在")
+        guard lock.withLock({ stopSignalSent }) else {
+            throw RoamerError.message("simctl recordVideo 未经正常停止就已退出")
         }
         guard process.terminationStatus == 0 else {
             throw RoamerError.message(
@@ -485,18 +570,27 @@ private final class VideoCapture: @unchecked Sendable {
         readerError = error
         readerFinished = true
         let shouldWakeReady = !markerSeen
+        let unexpectedReadError = !stopSignalSent ? error : nil
         lock.unlock()
         if shouldWakeReady {
             readySemaphore.signal()
         }
         readerSemaphore.signal()
+        if let unexpectedReadError {
+            onUnexpectedExit("simctl recordVideo stderr 读取失败：\(unexpectedReadError)")
+        }
     }
 
-    private func finishProcess() {
-        lock.lock()
-        processFinished = true
-        lock.unlock()
+    private func finishProcess(status: Int32) {
+        let unexpected = lock.withLock {
+            processFinished = true
+            return !stopSignalSent
+        }
         exitSemaphore.signal()
+        if unexpected {
+            onUnexpectedExit("simctl recordVideo 提前退出（\(status)）")
+            readySemaphore.signal()
+        }
     }
 }
 
@@ -508,12 +602,6 @@ package enum SimulatorRecordingCommand {
         guard requestedDurationSeconds.isFinite, requestedDurationSeconds > 0 else {
             throw RoamerError.message("duration-sec 必须是大于 0 的有限秒数")
         }
-        guard #available(macOS 14.2, *) else {
-            throw RoamerError.message(
-                "record 需要 CoreAudio Process Tap 支持"
-            )
-        }
-
         let device = try SimulatorService().bootedAVP()
         let directory = try NewOutputDirectory.create(path: outputPath)
         let recording = try SimulatorRecording(
@@ -523,7 +611,7 @@ package enum SimulatorRecordingCommand {
         )
 
         let signalQueue = DispatchQueue(label: "roamer.record.interruption")
-        let signals = [SIGINT, SIGTERM]
+        let signals = [SIGINT, SIGTERM, SIGUSR1]
         let previousHandlers = signals.map { signal($0, SIG_IGN) }
         let signalSources = signals.map { number -> any DispatchSourceSignal in
             let source = DispatchSource.makeSignalSource(
@@ -531,7 +619,11 @@ package enum SimulatorRecordingCommand {
                 queue: signalQueue
             )
             source.setEventHandler {
-                recording.requestInterruption()
+                if number == SIGUSR1 {
+                    recording.requestCompletion()
+                } else {
+                    recording.requestInterruption()
+                }
             }
             source.resume()
             return source

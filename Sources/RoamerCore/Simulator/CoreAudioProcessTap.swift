@@ -63,6 +63,7 @@ final class CoreAudioProcessTap {
     private let runtimeFailureLock = NSLock()
 
     private var interruptionRequested = false
+    private var completionRequested = false
     private var runtimeFailure: String?
     private var tapID = AudioObjectID(kAudioObjectUnknown)
     private var aggregateID = AudioObjectID(kAudioObjectUnknown)
@@ -287,10 +288,28 @@ final class CoreAudioProcessTap {
         let (snapshot, cleanupError) = stopAndSnapshot()
         try validateFinalization(snapshot: snapshot, cleanupError: cleanupError)
         if let failure = runtimeFailureText { throw RoamerError.message(failure) }
-        guard snapshot.frameCount >= callbackTargetFrameCount else {
-            throw RoamerError.message("Simulator 音频未达到请求帧数")
+        if isInterruptionRequested {
+            throw RoamerError.message("Simulator 音频采集已被中断")
         }
+        try Self.validateCapturedFrames(
+            snapshot.frameCount, target: callbackTargetFrameCount,
+            completionRequested: interruptionLock.withLock { completionRequested }
+        )
         return try completion(from: snapshot)
+    }
+
+    // A normal finish freezes accepted audio at a callback boundary. It is
+    // independent of interruption, which always invalidates the capture.
+    func requestCompletion() {
+        let accepted = interruptionLock.withLock {
+            guard !completionRequested, !interruptionRequested else { return false }
+            completionRequested = true
+            return true
+        }
+        if accepted {
+            callbackQueue.sync { callbackCompletionSignaled = true }
+            terminalSemaphore.signal()
+        }
     }
 
     func requestInterruption() {
@@ -308,6 +327,15 @@ final class CoreAudioProcessTap {
         let (snapshot, cleanupError) = stopAndSnapshot()
         try validateFinalization(snapshot: snapshot, cleanupError: cleanupError)
         return try completion(from: snapshot)
+    }
+
+    static func validateCapturedFrames(
+        _ frames: UInt64, target: UInt64, completionRequested: Bool
+    ) throws {
+        guard target > 0, frames > 0,
+              frames >= target || completionRequested else {
+            throw RoamerError.message("Simulator 音频未达到请求帧数")
+        }
     }
 
     static func targetFrameCount(

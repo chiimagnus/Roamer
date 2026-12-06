@@ -155,6 +155,23 @@ final class SimulatorAudioCaptureTests: XCTestCase {
         ))
     }
 
+    func testCompletionRequiresMediaAndAnExplicitEarlyFinish() throws {
+        for frames: UInt64 in [0, 1, 47_999, 48_000, 48_256] {
+            for requested in [false, true] {
+                let result = Result {
+                    try CoreAudioProcessTap.validateCapturedFrames(
+                        frames, target: 48_000, completionRequested: requested
+                    )
+                }
+                let expected = frames >= 48_000 || (requested && frames > 0)
+                switch result {
+                case .success: XCTAssertTrue(expected, "\(frames), \(requested)")
+                case .failure: XCTAssertFalse(expected, "\(frames), \(requested)")
+                }
+            }
+        }
+    }
+
     func testActualHALRejectsUnknownProcessObject() throws {
         let absent = AudioObjectID(kAudioObjectUnknown)
         let queue = DispatchQueue(label: "roamer.tests.listener")

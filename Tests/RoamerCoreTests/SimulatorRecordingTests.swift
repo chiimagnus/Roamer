@@ -74,6 +74,7 @@ final class SimulatorRecordingTests: XCTestCase {
             rawVideoDurationSeconds: 3.6,
             rawAudioDurationSeconds: 3.008,
             finalDurationSeconds: 3,
+            completionReason: .durationReached,
             startedAt: Date(timeIntervalSince1970: 10),
             finishedAt: Date(timeIntervalSince1970: 14),
             failure: nil
