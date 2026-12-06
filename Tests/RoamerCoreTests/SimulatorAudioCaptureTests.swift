@@ -31,7 +31,7 @@ final class SimulatorAudioCaptureTests: XCTestCase {
             outputEffectiveUID: "output-effective"
         )
         let manifest = SimulatorAudioCapture.Manifest(
-            schemaVersion: 1,
+            schemaVersion: 2,
             state: .completed,
             deviceUDID: "AVP-UDID",
             audioFile: "audio.wav",
@@ -56,7 +56,7 @@ final class SimulatorAudioCaptureTests: XCTestCase {
         let object = try XCTUnwrap(
             JSONSerialization.jsonObject(with: encoder.encode(manifest)) as? [String: Any]
         )
-        XCTAssertEqual(object["schemaVersion"] as? Int, 1)
+        XCTAssertEqual(object["schemaVersion"] as? Int, 2)
         XCTAssertEqual(object["state"] as? String, "completed")
         XCTAssertEqual(object["sourceSetPolicy"] as? String, "capture-start-snapshot")
         XCTAssertEqual(object["audioFile"] as? String, "audio.wav")

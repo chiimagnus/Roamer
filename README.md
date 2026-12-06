@@ -91,6 +91,18 @@ Record ten seconds of Simulator video and audio:
 roamer record 10 /tmp/roamer-recording
 ```
 
+By default, the final HEVC movie fits within 1920×1080 at 30 fps, and intermediate
+media is removed on success. To retain native quality or the original files:
+
+```bash
+roamer record 10 /tmp/roamer-native --native --keep-raw
+roamer record 10 /tmp/roamer-review --size 1280x720 --fps 24 --bitrate 2000000
+```
+
+For early completion, start recording in the background and send SIGUSR1 to
+that Roamer process after `recording.json` reaches the recording state.
+SIGINT/SIGTERM cancel the recording. See `roamer record --help` for options.
+
 Run `roamer --help` for the complete command syntax.
 
 ## What Roamer can control

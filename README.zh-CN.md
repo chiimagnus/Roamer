@@ -88,6 +88,18 @@ roamer scene <bundle-id> /tmp/roamer-scene
 roamer record 10 /tmp/roamer-recording
 ```
 
+默认输出最大 1080p、30 fps 的 HEVC 成片，成功后清理中间素材。
+需要精细画面或原始素材时：
+
+```bash
+roamer record 10 /tmp/roamer-native --native --keep-raw
+roamer record 10 /tmp/roamer-review --size 1280x720 --fps 24 --bitrate 2000000
+```
+
+可将录制作为后台命令，在 `recording.json` 进入 `recording` 状态后，
+对该 Roamer 进程发送 SIGUSR1 正常提前结束；SIGINT/SIGTERM 表示取消。
+更多选项见 `roamer record --help`。
+
 完整命令语法以 `roamer --help` 为准。
 
 ## Roamer 能控制什么

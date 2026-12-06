@@ -20,7 +20,7 @@ final class SimulatorAudioCapture {
         let schemaVersion: Int
         let state: State
         let deviceUDID: String
-        let audioFile: String
+        var audioFile: String?
         let sourceSetPolicy: String
         let sources: [SimulatorAudioSourceProcess]
         let format: CoreAudioProcessTap.StreamFormat?
@@ -246,10 +246,10 @@ final class SimulatorAudioCapture {
         failure: String?
     ) -> Manifest {
         Manifest(
-            schemaVersion: 1,
+            schemaVersion: 2,
             state: state,
             deviceUDID: device.udid,
-            audioFile: Self.audioFilename,
+            audioFile: FileManager.default.fileExists(atPath: audioURL.path) ? Self.audioFilename : nil,
             sourceSetPolicy: Self.sourceSetPolicy,
             sources: sources,
             format: ready?.format,
@@ -267,7 +267,35 @@ final class SimulatorAudioCapture {
         )
     }
 
+    static func retireRawAudio(in directory: URL, manifest: Manifest) throws {
+        guard manifest.state == .completed, manifest.audioFile == audioFilename else {
+            throw RoamerError.message("原始音频尚未完成，不能清理")
+        }
+        let url = directory.appendingPathComponent(audioFilename)
+        let manifestURL = directory.appendingPathComponent(manifestFilename)
+        var retired = manifest
+        retired.audioFile = nil
+        // First make the manifest safe for consumers. On deletion failure,
+        // restore the original reference; the recording still has a valid final movie.
+        try write(retired, to: manifestURL)
+        do {
+            try FileManager.default.removeItem(at: url)
+        } catch {
+            let deletionError = error
+            do {
+                try write(manifest, to: manifestURL)
+            } catch {
+                throw RoamerError.message("清理原始音频失败：\(deletionError)；恢复音频清单失败：\(error)")
+            }
+            throw deletionError
+        }
+    }
+
     private func write(_ manifest: Manifest) throws {
+        try Self.write(manifest, to: manifestURL)
+    }
+
+    private static func write(_ manifest: Manifest, to manifestURL: URL) throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601

@@ -57,7 +57,7 @@ final class SimulatorRecordingTests: XCTestCase {
     @available(macOS 14.2, *)
     func testRecordingManifestHasStableRelativePathsAndTimeline() throws {
         let manifest = SimulatorRecording.Manifest(
-            schemaVersion: 1,
+            schemaVersion: 2,
             state: .completed,
             deviceUDID: "AVP-UDID",
             requestedDurationSeconds: 3,
@@ -65,6 +65,13 @@ final class SimulatorRecordingTests: XCTestCase {
             rawAudioFile: "audio.wav",
             audioManifestFile: "audio.json",
             finalRecordingFile: "recording.mov",
+            options: try .init(native: true, keepRaw: true),
+            sourceVideo: nil,
+            finalVideo: nil,
+            rawVideoBytes: 1024,
+            rawAudioBytes: 1024,
+            finalRecordingBytes: 2048,
+            recordingProcessPID: 456,
             videoProcessPID: 123,
             videoReadyHostTime: 1_000,
             videoReadyHostTimeNanos: 2_000,
@@ -85,12 +92,13 @@ final class SimulatorRecordingTests: XCTestCase {
             JSONSerialization.jsonObject(with: encoder.encode(manifest)) as? [String: Any]
         )
 
-        XCTAssertEqual(object["schemaVersion"] as? Int, 1)
+        XCTAssertEqual(object["schemaVersion"] as? Int, 2)
         XCTAssertEqual(object["state"] as? String, "completed")
         XCTAssertEqual(object["rawVideoFile"] as? String, "video.mov")
         XCTAssertEqual(object["rawAudioFile"] as? String, "audio.wav")
         XCTAssertEqual(object["audioManifestFile"] as? String, "audio.json")
         XCTAssertEqual(object["finalRecordingFile"] as? String, "recording.mov")
+        XCTAssertEqual(object["recordingProcessPID"] as? Int, 456)
         XCTAssertEqual(object["videoTrimStartSeconds"] as? Double, 0.5)
     }
 
@@ -102,7 +110,8 @@ final class SimulatorRecordingTests: XCTestCase {
         do {
             _ = try await SimulatorRecordingCommand.run(
                 requestedDurationSeconds: 0,
-                outputPath: path
+                outputPath: path,
+                options: try .init()
             )
             XCTFail("expected invalid duration to fail")
         } catch {}
@@ -125,7 +134,8 @@ final class SimulatorRecordingTests: XCTestCase {
             audioURL: audio,
             outputURL: output,
             videoTrimStartSeconds: 1.25,
-            durationSeconds: 1.5
+            durationSeconds: 1.5,
+            options: try .init(native: true, codec: .h264)
         )
 
         XCTAssertEqual(info.durationSeconds, 1.5, accuracy: 0.05)
@@ -150,6 +160,227 @@ final class SimulatorRecordingTests: XCTestCase {
         try await assertAudibleAudioTrack(in: output)
     }
 
+    func testCompactRecordingUsesRequestedCodecAndFrameRate() async throws {
+        let directory = try temporaryMediaDirectory()
+        let video = directory.appendingPathComponent("video.mov")
+        let audio = directory.appendingPathComponent("audio.wav")
+        let output = directory.appendingPathComponent("compact.mov")
+        try await makeVideo(at: video, frames: 90)
+        try makeAudio(at: audio, seconds: 2)
+
+        let options = try SimulatorRecordingOptions(
+            maximumWidth: 64, maximumHeight: 64,
+            framesPerSecond: 15, averageBitRate: 300_000, codec: .hevc
+        )
+        let result = try await SimulatorRecordingMuxer().mux(
+            videoURL: video, audioURL: audio, outputURL: output,
+            videoTrimStartSeconds: 1.25, durationSeconds: 1.5,
+            options: options
+        )
+        XCTAssertEqual(result.durationSeconds, 1.5, accuracy: 0.08)
+        let tracks = try await AVURLAsset(url: output).loadTracks(withMediaType: .video)
+        let track = try XCTUnwrap(tracks.first)
+        let formats = try await track.load(.formatDescriptions)
+        XCTAssertEqual(CMFormatDescriptionGetMediaSubType(try XCTUnwrap(formats.first)),
+                       kCMVideoCodecType_HEVC)
+        let fps = try await track.load(.nominalFrameRate)
+        XCTAssertEqual(fps, 15, accuracy: 0.1)
+        let brightness = try await frameBrightness(at: 0.25, in: output)
+        XCTAssertGreaterThan(brightness, 100)
+        try await assertAudibleAudioTrack(in: output)
+    }
+
+    func testRecordingOptionsValidateBeforeCapture() throws {
+        let defaults = try SimulatorRecordingOptions(arguments: [])
+        XCTAssertEqual(defaults.maximumWidth, 1920)
+        XCTAssertEqual(defaults.maximumHeight, 1080)
+        XCTAssertEqual(defaults.framesPerSecond, 30)
+        XCTAssertEqual(defaults.averageBitRate, 4_000_000)
+        XCTAssertEqual(defaults.codec, .hevc)
+        XCTAssertFalse(defaults.keepRaw)
+        let native = try SimulatorRecordingOptions(arguments: ["--native", "--keep-raw", "--codec", "h264"])
+        XCTAssertTrue(native.native)
+        XCTAssertTrue(native.keepRaw)
+        XCTAssertNil(native.maximumWidth)
+        XCTAssertEqual(native.codec, .h264)
+        let custom = try SimulatorRecordingOptions(arguments: [
+            "--size", "640x360", "--fps", "12", "--bitrate", "250000", "--codec", "h264",
+        ])
+        XCTAssertEqual(custom.maximumWidth, 640)
+        XCTAssertEqual(custom.maximumHeight, 360)
+        XCTAssertEqual(custom.framesPerSecond, 12)
+        XCTAssertEqual(custom.averageBitRate, 250_000)
+        for args in [
+            ["--unknown"], ["--size"], ["--size", "1x2"], ["--size", "640x361"],
+            ["--size", "640x"], ["--size", "8194x720"], ["--fps", "0"],
+            ["--fps", "121"], ["--fps", "30.5"], ["--bitrate", "0"],
+            ["--bitrate", "100000001"], ["--codec", "vp9"], ["--codec"],
+            ["--native", "--fps", "30"], ["--native", "--size", "640x360"],
+            ["--native", "--bitrate", "4000000"], ["--keep-raw", "--keep-raw"],
+            ["--fps", "30", "--fps", "15"],
+        ] {
+            XCTAssertThrowsError(try SimulatorRecordingOptions(arguments: args), "\(args)")
+        }
+        for duration in [0, -1, .nan, .infinity, 1e-12, Double.greatestFiniteMagnitude] {
+            XCTAssertThrowsError(try SimulatorRecording.validateDuration(duration))
+        }
+    }
+
+    func testCompactRecordingScalesRotatedVideoWithoutUpscaling() async throws {
+        let directory = try temporaryMediaDirectory()
+        let video = directory.appendingPathComponent("video.mov")
+        let audio = directory.appendingPathComponent("audio.wav")
+        try await makeVideo(at: video, frames: 90, width: 192, height: 128)
+        try makeAudio(at: audio, seconds: 2)
+        for (index, codec) in [SimulatorRecordingOptions.Codec.h264, .hevc].enumerated() {
+            let output = directory.appendingPathComponent("compact-\(index).mov")
+            let info = try await SimulatorRecordingMuxer().mux(
+                videoURL: video, audioURL: audio, outputURL: output,
+                videoTrimStartSeconds: 1, durationSeconds: 2,
+                options: .init(
+                    maximumWidth: 64, maximumHeight: 128,
+                    framesPerSecond: 15, averageBitRate: 200_000, codec: codec
+                )
+            )
+            let format = try XCTUnwrap(info.video)
+            XCTAssertEqual(format.width, 64)
+            XCTAssertEqual(format.height, 96)
+            XCTAssertEqual(format.codec, codec == .hevc ? "hvc1" : "avc1")
+            XCTAssertEqual(format.nominalFrameRate, 15, accuracy: 0.1)
+            XCTAssertGreaterThan(info.fileBytes, 0)
+            let brightness = try await frameBrightness(at: 0.5, in: output)
+            XCTAssertGreaterThan(brightness, 100)
+            try await assertAudibleAudioTrack(in: output)
+        }
+        let output = directory.appendingPathComponent("no-upscale.mov")
+        let info = try await SimulatorRecordingMuxer().mux(
+            videoURL: video, audioURL: audio, outputURL: output,
+            videoTrimStartSeconds: 1, durationSeconds: 2, options: .init()
+        )
+        XCTAssertEqual(info.video?.width, 128)
+        XCTAssertEqual(info.video?.height, 192)
+    }
+
+    func testDefaultRecordingReducesLargeMotionFixture() async throws {
+        let directory = try temporaryMediaDirectory()
+        let video = directory.appendingPathComponent("video.mov")
+        let audio = directory.appendingPathComponent("audio.wav")
+        let output = directory.appendingPathComponent("recording.mov")
+        try await makeVideo(at: video, frames: 30, width: 2560, height: 1440, textured: true)
+        try makeAudio(at: audio, seconds: 1)
+        let raw = try await SimulatorRecordingMuxer.inspect(video)
+        let start = ContinuousClock.now
+        let result = try await SimulatorRecordingMuxer().mux(
+            videoURL: video, audioURL: audio, outputURL: output,
+            videoTrimStartSeconds: 0, durationSeconds: 1, options: .init()
+        )
+        XCTAssertEqual(result.video?.width, 1920)
+        XCTAssertEqual(result.video?.height, 1080)
+        XCTAssertEqual(result.video?.codec, "hvc1")
+        XCTAssertEqual(result.durationSeconds, 1, accuracy: 0.04)
+        XCTAssertLessThan(result.fileBytes, raw.fileBytes)
+        try await assertAudibleAudioTrack(in: output)
+        print("Native motion fixture: source=\(raw.fileBytes) bytes, final=\(result.fileBytes) bytes, encode=\(start.duration(to: .now))")
+    }
+
+    func testValidatedFinalMovieCanRetireRawMediaAndKeepAudioFacts() async throws {
+        let directory = try temporaryMediaDirectory()
+        let video = directory.appendingPathComponent("video.mov")
+        let audio = directory.appendingPathComponent("audio.wav")
+        let output = directory.appendingPathComponent("recording.mov")
+        let manifestURL = directory.appendingPathComponent("audio.json")
+        let unrelated = directory.appendingPathComponent("keep.txt")
+        try Data("keep".utf8).write(to: unrelated)
+        try await makeVideo(at: video, frames: 60)
+        try makeAudio(at: audio, seconds: 2)
+        let manifest = audioManifest()
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        try encoder.encode(manifest).write(to: manifestURL)
+        let originalVideo = try Data(contentsOf: video)
+        let originalAudio = try Data(contentsOf: audio)
+        XCTAssertThrowsError(try SimulatorRecording.retireRawMedia(in: directory, audioManifest: manifest, keepRaw: false))
+        XCTAssertEqual(try Data(contentsOf: video), originalVideo)
+        XCTAssertEqual(try Data(contentsOf: audio), originalAudio)
+        _ = try await SimulatorRecordingMuxer().mux(
+            videoURL: video, audioURL: audio, outputURL: output,
+            videoTrimStartSeconds: 0, durationSeconds: 2, options: .init()
+        )
+        let final = try Data(contentsOf: output)
+        let originalManifest = try Data(contentsOf: manifestURL)
+        try SimulatorRecording.retireRawMedia(in: directory, audioManifest: manifest, keepRaw: true)
+        XCTAssertEqual(try Data(contentsOf: video), originalVideo)
+        XCTAssertEqual(try Data(contentsOf: audio), originalAudio)
+        XCTAssertEqual(try Data(contentsOf: manifestURL), originalManifest)
+        try SimulatorRecording.retireRawMedia(in: directory, audioManifest: manifest, keepRaw: false)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: video.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: audio.path))
+        XCTAssertEqual(try Data(contentsOf: output), final)
+        XCTAssertEqual(try String(contentsOf: unrelated, encoding: .utf8), "keep")
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        var expected = manifest
+        expected.audioFile = nil
+        XCTAssertEqual(try decoder.decode(SimulatorAudioCapture.Manifest.self, from: Data(contentsOf: manifestURL)), expected)
+        try await assertAudibleAudioTrack(in: output)
+    }
+
+    func testCompactEncodingFailurePreservesRawMedia() async throws {
+        let directory = try temporaryMediaDirectory()
+        let video = directory.appendingPathComponent("video.mov")
+        let audio = directory.appendingPathComponent("audio.wav")
+        let originalVideo = directory.appendingPathComponent("recording.mov")
+        try await makeVideo(at: video, frames: 60)
+        try makeAudio(at: audio, seconds: 2)
+        let videoBytes = try Data(contentsOf: video)
+        let audioBytes = try Data(contentsOf: audio)
+        let invalid = directory.appendingPathComponent("missing/recording.mov")
+        let muxer = SimulatorRecordingMuxer()
+        do {
+            _ = try await muxer.mux(
+                videoURL: video, audioURL: audio, outputURL: invalid,
+                videoTrimStartSeconds: 0, durationSeconds: 2, options: .init()
+            )
+            XCTFail("must report compact export I/O failure")
+        } catch {
+            XCTAssertTrue(String(describing: error).contains("失败"), "\(error)")
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: invalid.path))
+        XCTAssertEqual(try Data(contentsOf: video), videoBytes)
+        XCTAssertEqual(try Data(contentsOf: audio), audioBytes)
+        let interrupted = SimulatorRecordingMuxer()
+        let task = Task {
+            try await interrupted.mux(
+                videoURL: video, audioURL: audio, outputURL: originalVideo,
+                videoTrimStartSeconds: 0, durationSeconds: 2, options: .init()
+            )
+        }
+        task.cancel()
+        do {
+            _ = try await task.value
+            XCTFail("cancelled compact export must not complete")
+        } catch {
+            XCTAssertTrue(String(describing: error).contains("中断"), "\(error)")
+        }
+        XCTAssertEqual(try Data(contentsOf: video), videoBytes)
+        XCTAssertEqual(try Data(contentsOf: audio), audioBytes)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: originalVideo.path))
+    }
+
+    private func audioManifest() -> SimulatorAudioCapture.Manifest {
+        SimulatorAudioCapture.Manifest(
+            schemaVersion: 2, state: .completed, deviceUDID: "test",
+            audioFile: "audio.wav", sourceSetPolicy: "capture-start-snapshot",
+            sources: [], format: nil, requestedDurationSeconds: 2,
+            frameCount: 96_000, actualDurationSeconds: 2,
+            startedAt: Date(timeIntervalSince1970: 100),
+            firstSampleAt: Date(timeIntervalSince1970: 100),
+            firstSampleHostTime: 100, firstSampleHostTimeNanos: 100,
+            finishedAt: Date(timeIntervalSince1970: 102),
+            routeBefore: nil, routeAfter: nil, failure: nil
+        )
+    }
+
     func testMuxAcceptsExactlyAvailableMediaDuration() async throws {
         let directory = try temporaryMediaDirectory()
         let video = directory.appendingPathComponent("video.mov")
@@ -163,7 +394,8 @@ final class SimulatorRecordingTests: XCTestCase {
             audioURL: audio,
             outputURL: output,
             videoTrimStartSeconds: 0,
-            durationSeconds: 2
+            durationSeconds: 2,
+            options: try .init(native: true, codec: .h264)
         )
         XCTAssertEqual(result.durationSeconds, 2, accuracy: 0.05)
         XCTAssertEqual(result.videoTrackCount, 1)
@@ -186,7 +418,8 @@ final class SimulatorRecordingTests: XCTestCase {
                 audioURL: audio,
                 outputURL: output,
                 videoTrimStartSeconds: 0,
-                durationSeconds: 1
+                durationSeconds: 1,
+                options: try .init(native: true, codec: .h264)
             )
             XCTFail("interrupted mux should never complete")
         } catch {
@@ -211,7 +444,8 @@ final class SimulatorRecordingTests: XCTestCase {
                 audioURL: audio,
                 outputURL: output,
                 videoTrimStartSeconds: 0,
-                durationSeconds: 1
+                durationSeconds: 1,
+                options: try .init(native: true, codec: .h264)
             )
             XCTFail("must not overwrite output")
         } catch {
@@ -230,7 +464,8 @@ final class SimulatorRecordingTests: XCTestCase {
                     audioURL: audioInput,
                     outputURL: output,
                     videoTrimStartSeconds: 0,
-                    durationSeconds: 1
+                    durationSeconds: 1,
+                    options: try .init(native: true, codec: .h264)
                 )
                 XCTFail("must reject missing media track")
             } catch {
@@ -263,7 +498,8 @@ final class SimulatorRecordingTests: XCTestCase {
                     audioURL: audio,
                     outputURL: output,
                     videoTrimStartSeconds: trim,
-                    durationSeconds: duration
+                    durationSeconds: duration,
+                    options: try .init(native: true, codec: .h264)
                 )
                 XCTFail("invalid sync window must fail: \(trim), \(duration)")
             } catch {
@@ -288,7 +524,8 @@ final class SimulatorRecordingTests: XCTestCase {
                 audioURL: audio,
                 outputURL: output,
                 videoTrimStartSeconds: 0.5,
-                durationSeconds: 1
+                durationSeconds: 1,
+                options: try .init(native: true, codec: .h264)
             )
             XCTFail("export to missing parent should fail")
         } catch {
@@ -318,7 +555,8 @@ final class SimulatorRecordingTests: XCTestCase {
                 audioURL: audio,
                 outputURL: interruptedOutput,
                 videoTrimStartSeconds: 0,
-                durationSeconds: 1
+                durationSeconds: 1,
+                options: try .init(native: true, codec: .h264)
             )
         }
         let independent = Task {
@@ -327,7 +565,8 @@ final class SimulatorRecordingTests: XCTestCase {
                 audioURL: audio,
                 outputURL: independentOutput,
                 videoTrimStartSeconds: 0,
-                durationSeconds: 1
+                durationSeconds: 1,
+                options: try .init(native: true, codec: .h264)
             )
         }
         do {
@@ -358,7 +597,8 @@ final class SimulatorRecordingTests: XCTestCase {
                 audioURL: audio,
                 outputURL: output,
                 videoTrimStartSeconds: 0,
-                durationSeconds: 2
+                durationSeconds: 2,
+                options: try .init(native: true, codec: .h264)
             )
         }
         await Task.yield()
@@ -390,7 +630,8 @@ final class SimulatorRecordingTests: XCTestCase {
                 audioURL: audio,
                 outputURL: output,
                 videoTrimStartSeconds: 0,
-                durationSeconds: 1
+                durationSeconds: 1,
+                options: try .init(native: true, codec: .h264)
             )
         }
         job.cancel()
@@ -411,23 +652,26 @@ final class SimulatorRecordingTests: XCTestCase {
         return url
     }
 
-    private func makeVideo(at url: URL, frames: Int) async throws {
+    private func makeVideo(
+        at url: URL, frames: Int, width: Int = 64, height: Int = 64, textured: Bool = false
+    ) async throws {
         let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
         let input = AVAssetWriterInput(
             mediaType: .video,
             outputSettings: [
                 AVVideoCodecKey: AVVideoCodecType.h264,
-                AVVideoWidthKey: 64,
-                AVVideoHeightKey: 64,
+                AVVideoWidthKey: width,
+                AVVideoHeightKey: height,
+                AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: textured ? 20_000_000 : 1_000_000],
             ]
         )
-        input.transform = CGAffineTransform(rotationAngle: .pi / 2)
+        input.transform = textured ? .identity : CGAffineTransform(rotationAngle: .pi / 2)
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(
             assetWriterInput: input,
             sourcePixelBufferAttributes: [
                 kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
-                kCVPixelBufferWidthKey as String: 64,
-                kCVPixelBufferHeightKey as String: 64,
+                kCVPixelBufferWidthKey as String: width,
+                kCVPixelBufferHeightKey as String: height,
             ]
         )
         writer.add(input)
@@ -446,20 +690,29 @@ final class SimulatorRecordingTests: XCTestCase {
             }
             var pixel: CVPixelBuffer?
             let result = CVPixelBufferCreate(
-                kCFAllocatorDefault, 64, 64, kCVPixelFormatType_32BGRA, nil, &pixel
+                kCFAllocatorDefault, width, height, kCVPixelFormatType_32BGRA, nil, &pixel
             )
             guard result == kCVReturnSuccess, let pixel else {
                 throw NSError(domain: "RoamerTest", code: 3)
             }
             CVPixelBufferLockBaseAddress(pixel, [])
             if let base = CVPixelBufferGetBaseAddress(pixel) {
-                memset(base, index < 30 ? 32 : 192, CVPixelBufferGetDataSize(pixel))
-                let bytes = base.assumingMemoryBound(to: UInt8.self)
-                let rowSize = CVPixelBufferGetBytesPerRow(pixel)
-                for row in 0..<64 {
-                    for column in 0..<64 {
-                        bytes[row * rowSize + column * 4 + 3] = 255
+                if textured {
+                    let rowSize = CVPixelBufferGetBytesPerRow(pixel)
+                    for row in 0..<height {
+                        for column in stride(from: 0, to: width, by: 32) {
+                            let tile = UInt32((row / 32) * 79 + column / 32)
+                            var color = ((tile &* 2_654_435_761 &+ UInt32(index) &* 1_007_321)
+                                & 0x00FF_FFFF) | 0xFF00_0000
+                            memset_pattern4(
+                                base.advanced(by: row * rowSize + column * 4),
+                                &color, min(32, width - column) * 4
+                            )
+                        }
                     }
+                } else {
+                    var color: UInt32 = index < 30 ? 0xFF20_2020 : 0xFFC0_C0C0
+                    memset_pattern4(base, &color, CVPixelBufferGetDataSize(pixel))
                 }
             }
             CVPixelBufferUnlockBaseAddress(pixel, [])

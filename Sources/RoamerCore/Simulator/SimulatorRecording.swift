@@ -6,6 +6,7 @@ final class SimulatorRecording: @unchecked Sendable {
     enum State: String, Codable, Sendable {
         case preparing
         case recording
+        case finalizing
         case completed
         case failed
     }
@@ -24,10 +25,17 @@ final class SimulatorRecording: @unchecked Sendable {
         let state: State
         let deviceUDID: String
         let requestedDurationSeconds: Double
-        let rawVideoFile: String
-        let rawAudioFile: String
-        let audioManifestFile: String
-        let finalRecordingFile: String
+        let rawVideoFile: String?
+        let rawAudioFile: String?
+        let audioManifestFile: String?
+        let finalRecordingFile: String?
+        let options: SimulatorRecordingOptions
+        let sourceVideo: SimulatorRecordingMuxer.VideoInfo?
+        let finalVideo: SimulatorRecordingMuxer.VideoInfo?
+        let rawVideoBytes: Int?
+        let rawAudioBytes: Int?
+        let finalRecordingBytes: Int?
+        let recordingProcessPID: Int32
         let videoProcessPID: Int32?
         let videoReadyHostTime: UInt64?
         let videoReadyHostTimeNanos: UInt64?
@@ -51,6 +59,7 @@ final class SimulatorRecording: @unchecked Sendable {
 
     private let device: SimulatorDevice
     private let requestedDurationSeconds: Double
+    private let options: SimulatorRecordingOptions
     private let outputDirectory: URL
     private let manifestURL: URL
     private let videoURL: URL
@@ -78,14 +87,14 @@ final class SimulatorRecording: @unchecked Sendable {
     init(
         device: SimulatorDevice,
         requestedDurationSeconds: Double,
-        outputDirectory: URL
+        outputDirectory: URL,
+        options: SimulatorRecordingOptions
     ) throws {
-        guard requestedDurationSeconds.isFinite, requestedDurationSeconds > 0 else {
-            throw RoamerError.message("duration-sec 必须是大于 0 的有限秒数")
-        }
+        try Self.validateDuration(requestedDurationSeconds)
         self.device = device
         self.requestedDurationSeconds = requestedDurationSeconds
         self.outputDirectory = outputDirectory
+        self.options = options
         manifestURL = outputDirectory.appendingPathComponent(Self.manifestFilename)
         videoURL = outputDirectory.appendingPathComponent(Self.rawVideoFilename)
         audioURL = outputDirectory.appendingPathComponent(Self.rawAudioFilename)
@@ -114,6 +123,7 @@ final class SimulatorRecording: @unchecked Sendable {
             let videoCapture = try VideoCapture(
                 udid: device.udid,
                 outputURL: videoURL,
+                codec: options.codec,
                 onUnexpectedExit: { [weak self] reason in
                     self?.failCapture(reason)
                 }
@@ -193,11 +203,17 @@ final class SimulatorRecording: @unchecked Sendable {
                 audioURL: audioURL,
                 outputURL: finalURL,
                 videoTrimStartSeconds: videoTrimStartSeconds,
-                durationSeconds: duration
+                durationSeconds: duration,
+                options: options
             )
 
             return try interruptionLock.withLock {
                 try checkInterruptionLocked()
+                // Publish the validated final movie before removing any evidence.
+                try writeManifest(state: .finalizing)
+                try Self.retireRawMedia(
+                    in: outputDirectory, audioManifest: capturedAudio, keepRaw: options.keepRaw
+                )
                 let manifest = makeManifest(state: .completed, failure: nil)
                 try write(manifest)
                 finalized = true
@@ -254,6 +270,13 @@ final class SimulatorRecording: @unchecked Sendable {
         owners.0?.requestInterruption()
         owners.1?.requestInterruption()
         owners.2?.requestInterruption()
+    }
+
+    static func validateDuration(_ seconds: Double) throws {
+        guard seconds.isFinite, seconds >= 0.000_000_001,
+              seconds < Double(Int64.max) / 1_000_000_000 else {
+            throw RoamerError.message("duration-sec 超出可表示的录制时间范围")
+        }
     }
 
     static func videoTrimStartSeconds(
@@ -326,14 +349,21 @@ final class SimulatorRecording: @unchecked Sendable {
 
     private func makeManifest(state: State, failure: String?) -> Manifest {
         Manifest(
-            schemaVersion: 1,
+            schemaVersion: 2,
             state: state,
             deviceUDID: device.udid,
             requestedDurationSeconds: requestedDurationSeconds,
-            rawVideoFile: Self.rawVideoFilename,
-            rawAudioFile: Self.rawAudioFilename,
-            audioManifestFile: Self.audioManifestFilename,
-            finalRecordingFile: Self.finalRecordingFilename,
+            rawVideoFile: existingFile(videoURL),
+            rawAudioFile: existingFile(audioURL),
+            audioManifestFile: existingFile(outputDirectory.appendingPathComponent(Self.audioManifestFilename)),
+            finalRecordingFile: finalInfo == nil ? nil : existingFile(finalURL),
+            options: options,
+            sourceVideo: videoInfo?.video,
+            finalVideo: finalInfo?.video,
+            rawVideoBytes: videoInfo?.fileBytes,
+            rawAudioBytes: audioInfo?.fileBytes,
+            finalRecordingBytes: finalInfo?.fileBytes,
+            recordingProcessPID: getpid(),
             videoProcessPID: videoReady?.pid,
             videoReadyHostTime: videoReady?.hostTime,
             videoReadyHostTimeNanos: videoReady.map {
@@ -345,11 +375,34 @@ final class SimulatorRecording: @unchecked Sendable {
             rawVideoDurationSeconds: videoInfo?.durationSeconds,
             rawAudioDurationSeconds: audioInfo?.durationSeconds,
             finalDurationSeconds: finalInfo?.durationSeconds,
-            completionReason: state == .completed ? completionReason : nil,
+            completionReason: finalInfo == nil ? nil : completionReason,
             startedAt: startedAt,
             finishedAt: state == .completed || state == .failed ? Date() : nil,
             failure: failure
         )
+    }
+
+    private func existingFile(_ url: URL) -> String? {
+        FileManager.default.fileExists(atPath: url.path) ? url.lastPathComponent : nil
+    }
+
+    /// Called only after the validated final movie has been published as finalizing.
+    /// Never derive deletion paths from external input or a persisted manifest.
+    static func retireRawMedia(
+        in directory: URL, audioManifest: SimulatorAudioCapture.Manifest, keepRaw: Bool
+    ) throws {
+        guard !keepRaw else { return }
+        let video = directory.appendingPathComponent(rawVideoFilename)
+        let audio = directory.appendingPathComponent(rawAudioFilename)
+        let final = directory.appendingPathComponent(finalRecordingFilename)
+        for url in [video, audio, final] {
+            let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+            guard values.isRegularFile == true, values.isSymbolicLink != true else {
+                throw RoamerError.message("录制文件不是普通文件：\(url.lastPathComponent)")
+            }
+        }
+        try SimulatorAudioCapture.retireRawAudio(in: directory, manifest: audioManifest)
+        try FileManager.default.removeItem(at: video)
     }
 
     private func write(_ manifest: Manifest) throws {
@@ -374,6 +427,7 @@ private final class VideoCapture: @unchecked Sendable {
 
     private let udid: String
     private let outputURL: URL
+    private let codec: SimulatorRecordingOptions.Codec
     private let onUnexpectedExit: @Sendable (String) -> Void
     private let lock = NSLock()
     private let readySemaphore = DispatchSemaphore(value: 0)
@@ -394,6 +448,7 @@ private final class VideoCapture: @unchecked Sendable {
 
     init(
         udid: String, outputURL: URL,
+        codec: SimulatorRecordingOptions.Codec,
         onUnexpectedExit: @escaping @Sendable (String) -> Void
     ) throws {
         guard !udid.isEmpty else {
@@ -404,6 +459,7 @@ private final class VideoCapture: @unchecked Sendable {
         }
         self.udid = udid
         self.outputURL = outputURL
+        self.codec = codec
         self.onUnexpectedExit = onUnexpectedExit
     }
 
@@ -413,7 +469,7 @@ private final class VideoCapture: @unchecked Sendable {
         process.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
         process.arguments = [
             "simctl", "io", udid, "recordVideo",
-            "--codec=h264",
+            "--codec=\(codec.rawValue)",
             outputURL.path,
         ]
         process.standardOutput = FileHandle.nullDevice
@@ -597,17 +653,17 @@ private final class VideoCapture: @unchecked Sendable {
 package enum SimulatorRecordingCommand {
     package static func run(
         requestedDurationSeconds: Double,
-        outputPath: String
+        outputPath: String,
+        options: SimulatorRecordingOptions
     ) async throws -> String {
-        guard requestedDurationSeconds.isFinite, requestedDurationSeconds > 0 else {
-            throw RoamerError.message("duration-sec 必须是大于 0 的有限秒数")
-        }
+        try SimulatorRecording.validateDuration(requestedDurationSeconds)
         let device = try SimulatorService().bootedAVP()
         let directory = try NewOutputDirectory.create(path: outputPath)
         let recording = try SimulatorRecording(
             device: device,
             requestedDurationSeconds: requestedDurationSeconds,
-            outputDirectory: directory
+            outputDirectory: directory,
+            options: options
         )
 
         let signalQueue = DispatchQueue(label: "roamer.record.interruption")
