@@ -40,7 +40,8 @@ SwiftPM 的真实 target 及依赖见 [Package.swift](../Package.swift)。这里
 - **Scene／Debug**：在已绑定实例内短暂 attach 或打开平台覆盖层；同步到实际渲染／显示或取得原生捕获，
   再释放、恢复、写出证据。
 - **音频／录制**：读取 Simulator HostRoute；CoreAudio Process Tap 收取本次已确认的 Simulator 来源，
-  原生 framebuffer 视频与音频按宿主时钟对齐；不采集整个 macOS 桌面。
+  直接读取原生 framebuffer，按宿主时钟采样，缩放后单次硬件编码，与 PCM 实时写入同一 MOV；
+  不采集整个 macOS 桌面。
 
 具体调用、输出和回滚保证见各[功能页](README.md#功能文档)及[私有 API 边界](private-apis.md)。
 

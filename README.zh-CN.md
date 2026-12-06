@@ -88,8 +88,9 @@ roamer scene <bundle-id> /tmp/roamer-scene
 roamer record 10 /tmp/roamer-recording
 ```
 
-默认输出最大 1080p、30 fps 的 HEVC 成片，成功后清理中间素材。
-需要精细画面或原始素材时：
+直接读取 Simulator framebuffer，先缩放再硬件编码，实时将视频与 Simulator-only PCM
+写入同一个 MOV，不生成中间视频，也不二次编码。默认目标为最大 1080p、30 fps、HEVC。
+如需原始像素尺寸、显示刷新率或保留诊断 WAV：
 
 ```bash
 roamer record 10 /tmp/roamer-native --native --keep-raw

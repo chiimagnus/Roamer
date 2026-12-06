@@ -45,7 +45,7 @@ macOS 宿主状态以及 GitHub Actions 证明的是不同层次，不能互相�
 | 层次 | 当前入口 | 能证明／不能证明 |
 | --- | --- | --- |
 | Unit | `Tests/RoamerCoreTests` / `swift test` | 参数、投影、编解码和生命周期；不证明 Simulator 真正收到输入 |
-| 原生媒体集成 | `SimulatorRecordingTests` / `swift test` | 在 macOS 上生成真实 H.264／PCM16，验证原生 passthrough、轻量 H.264／HEVC 编码、尺寸、帧率、时间裁切、内容、清理与取消；不证明 Simulator framebuffer 或 CoreAudio tap 已工作 |
+| 原生媒体集成 | `SimulatorRecordingTests` / `swift test` | 在 macOS 上用受控 IOSurface 和 PCM，验证真实 H.264／HEVC 硬件编码、单一 MOV、缩放、采样、同步、画面、清理与取消；不证明 Simulator 私有 framebuffer 或 CoreAudio tap 已工作 |
 | Fixture / oracle | `Tests/SimulatorFixture` | App 内确实接收的手势、键盘、AX、实体、tone 与 session；不是 Roamer 的生产观察输出 |
 | 真实 Simulator | 原生 `simctl`、正式 `roamer`、截图／输出／独立 oracle | 当前受支持环境的完整链路；不证明实体 AVP 或其它 SDK 版本 |
 | macOS 宿主检查 | 前台 App、鼠标、路由、helper／debugger／tap 的前后状态 | 不抢焦点、不泄露非本轮资源；不能仅由 Fixture 内部日志断言 |
@@ -80,7 +80,7 @@ Simulator 工作区或 debugger 做破坏性重置。空间动作不自动重放
 | observe --debug | screenshot 看到平台 XYZ／Bounds，原本已开启的覆盖项保留，正常及异常路径恢复 |
 | scene | 与独立 spatial oracle 一致的实体、parent transform、bounds、索引与四张可读几何图；无残留 debugger／临时资产 |
 | audio status／capture | 当前 HostRoute、Simulator 997 Hz tone 与宿主干扰隔离；route 未改变，SIGINT 后无 tap 残留 |
-| record | 原始及最终 A/V 可解码，时长／host-time 同步；真实提前完成、取消、音源退出与资源释放；默认及保留原片模式和清单一致 |
+| record | 单次实时编码的最终 A/V 可解码，时长／host-time 同步，实际帧数、帧间隔和资源峰值；真实提前完成、取消、音源退出与资源释放；无中间视频，保留 WAV 选项和清单一致 |
 | reboot 与宿主 | 同一 UDID 的新 boot、旧状态失效；macOS 前台、指针和非本轮音频设备不受影响 |
 
 `observe` 截图与 AX、`scene` 捕获与截图不是原子同帧；

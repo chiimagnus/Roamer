@@ -51,6 +51,7 @@ final class SimulatorAudioCapture {
     private let device: SimulatorDevice
     private let requestedDurationSeconds: Double
     private let outputDirectory: URL
+    private let movie: SimulatorLiveMovie?
     private let audioURL: URL
     private let manifestURL: URL
     private let startedAt: Date
@@ -66,7 +67,8 @@ final class SimulatorAudioCapture {
     init(
         device: SimulatorDevice,
         requestedDurationSeconds: Double,
-        outputDirectory: URL
+        outputDirectory: URL,
+        movie: SimulatorLiveMovie? = nil
     ) throws {
         guard requestedDurationSeconds.isFinite, requestedDurationSeconds > 0 else {
             throw RoamerError.message("duration-sec 必须是大于 0 的有限秒数")
@@ -74,6 +76,7 @@ final class SimulatorAudioCapture {
         self.device = device
         self.requestedDurationSeconds = requestedDurationSeconds
         self.outputDirectory = outputDirectory
+        self.movie = movie
         audioURL = outputDirectory.appendingPathComponent(Self.audioFilename)
         manifestURL = outputDirectory.appendingPathComponent(Self.manifestFilename)
         startedAt = Date()
@@ -93,7 +96,8 @@ final class SimulatorAudioCapture {
             let processTap = try CoreAudioProcessTap(
                 sources: sources,
                 outputURL: audioURL,
-                requestedDurationSeconds: requestedDurationSeconds
+                requestedDurationSeconds: requestedDurationSeconds,
+                movie: movie
             )
             interruptionLock.lock()
             tap = processTap

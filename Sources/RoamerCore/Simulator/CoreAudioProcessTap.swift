@@ -54,6 +54,7 @@ final class CoreAudioProcessTap {
 
     private let sources: [SimulatorAudioSourceProcess]
     private let outputURL: URL
+    private let movie: SimulatorLiveMovie?
     private let requestedDurationSeconds: Double
     private let callbackQueue = DispatchQueue(label: "roamer.audio.tap")
     private let sourceActivityQueue = DispatchQueue(label: "roamer.audio.source-activity")
@@ -87,7 +88,8 @@ final class CoreAudioProcessTap {
     init(
         sources: [SimulatorAudioSourceProcess],
         outputURL: URL,
-        requestedDurationSeconds: Double
+        requestedDurationSeconds: Double,
+        movie: SimulatorLiveMovie? = nil
     ) throws {
         guard !sources.isEmpty else {
             throw RoamerError.message("CoreAudio Process Tap source 不能为空")
@@ -100,6 +102,7 @@ final class CoreAudioProcessTap {
         }
         self.sources = sources
         self.outputURL = outputURL
+        self.movie = movie
         self.requestedDurationSeconds = requestedDurationSeconds
     }
 
@@ -155,6 +158,7 @@ final class CoreAudioProcessTap {
                 durationSeconds: requestedDurationSeconds,
                 sampleRate: stream.mSampleRate
             )
+            try movie?.prepareAudio(stream)
             let callbackWriter = writer!
             let bytesPerFrame = stream.mBytesPerFrame
             try check(
@@ -199,10 +203,30 @@ final class CoreAudioProcessTap {
                         return
                     }
 
+                    let startingFrame = callbackFrameCount
                     callbackFrameCount += frames
+                    if let movie {
+                        do {
+                            guard let hostTime = Self.validatedHostTime(
+                                flags: inputTime.pointee.mFlags,
+                                hostTime: inputTime.pointee.mHostTime
+                            ) else {
+                                throw RoamerError.message("实时音频 buffer 缺少有效 host time")
+                            }
+                            try movie.enqueueAudio(
+                                inputData, frames: frames,
+                                startingFrame: startingFrame, hostTime: hostTime
+                            )
+                        } catch {
+                            callbackCompletionSignaled = true
+                            recordRuntimeFailure(String(describing: error))
+                            return
+                        }
+                    }
                     if callbackFrameCount >= callbackTargetFrameCount,
                        !callbackCompletionSignaled {
                         callbackCompletionSignaled = true
+                        movie?.endAudio()
                         terminalSemaphore.signal()
                     }
                 },
@@ -307,7 +331,10 @@ final class CoreAudioProcessTap {
             return true
         }
         if accepted {
-            callbackQueue.sync { callbackCompletionSignaled = true }
+            callbackQueue.sync {
+                callbackCompletionSignaled = true
+                movie?.endAudio()
+            }
             terminalSemaphore.signal()
         }
     }
