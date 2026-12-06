@@ -1,0 +1,34 @@
+version = 1
+current_task_id = ""
+
+[[tasks]]
+id = "P1-T1"
+title = "音频对象退出与采集终止"
+status = "blocked"
+plan = "plan-p1.md#p1-t1"
+commit = ""
+note = "06ec3e8 音频回归通过，真实静默 Simulator 录制与清理通过；源退出和延迟发声仍待独立有声会话。"
+
+[[tasks]]
+id = "P1-T2"
+title = "录制实际完成与失败分离"
+status = "completed"
+plan = "plan-p1.md#p1-t2"
+commit = "96e91e8"
+note = "真实 SIGUSR1 正常提前结束与 SIGINT 失败清理已通过；源身份改变和故障注入归入 T4。"
+
+[[tasks]]
+id = "P1-T3"
+title = "轻量成片与原始证据生命周期"
+status = "completed"
+plan = "plan-p1.md#p1-t3"
+commit = "96e91e8"
+note = "直接 IOSurface 采样、目标尺寸缩放、单次硬件编码、单 MOV 实时写入已替换旧链；1080p30 20 秒 596/600 帧，原始 4K 4 秒 205/240 帧；不声称稳定 4K60。"
+
+[[tasks]]
+id = "P1-T4"
+title = "最大可行覆盖与真实验收"
+status = "blocked"
+plan = "plan-p1.md#p1-t4"
+commit = ""
+note = "96e91e8：128 XCTest、Release、真实 HEVC/H264、正常/提前/取消、色彩/双轨/时间轴/体积/资源均通过。真实有声整曲、延迟发声/源退出、路由变动、跨 App/SDK 未验收；不抢占当前研究环境，不关闭 Issues。"

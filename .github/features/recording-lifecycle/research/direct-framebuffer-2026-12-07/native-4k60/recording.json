@@ -1,0 +1,51 @@
+{
+  "audioFirstSampleHostTime" : 6593072342895,
+  "audioFirstSampleHostTimeNanos" : 274711347620625,
+  "audioManifestFile" : "audio.json",
+  "completionReason" : "durationReached",
+  "deviceUDID" : "70950FE2-265B-42FB-AB97-34BDFB81BFD0",
+  "finalDurationSeconds" : 4,
+  "finalRecordingBytes" : 1922589,
+  "finalRecordingFile" : "recording.mov",
+  "finalVideo" : {
+    "codec" : "hvc1",
+    "estimatedBitRate" : 2306926.2,
+    "height" : 2160,
+    "nominalFrameRate" : 51.392937,
+    "width" : 3840
+  },
+  "finishedAt" : "2026-12-06T19:11:20Z",
+  "options" : {
+    "codec" : "hevc",
+    "keepRaw" : true,
+    "native" : true
+  },
+  "rawAudioFile" : "audio.wav",
+  "recordingProcessPID" : 52199,
+  "requestedDurationSeconds" : 4,
+  "schemaVersion" : 3,
+  "sourceFramebuffer" : {
+    "colorPrimaries" : "P3_D65",
+    "height" : 2160,
+    "refreshRate" : 60,
+    "transferFunction" : "IEC_sRGB",
+    "width" : 3840
+  },
+  "startedAt" : "2026-12-06T19:11:15Z",
+  "state" : "completed",
+  "statistics" : {
+    "concurrentSurfaceWrites" : 14,
+    "droppedVideoFrames" : 35,
+    "firstVideoHostTime" : 6593072609953,
+    "firstVideoOffsetSeconds" : 0.011127416,
+    "maxAudioClockErrorSeconds" : 6.66666721826914e-10,
+    "maxSnapshotSeconds" : 0.023601375,
+    "maxSourceCheckSeconds" : 0.002522708,
+    "maxVideoGapSeconds" : 0.06645833333333333,
+    "pixelPoolExhaustions" : 0,
+    "videoFrames" : 205,
+    "writerBackpressureWaits" : 0
+  },
+  "targetFramesPerSecond" : 60,
+  "targetVideoBitRate" : 32000000
+}
