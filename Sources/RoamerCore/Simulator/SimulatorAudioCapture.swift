@@ -92,7 +92,7 @@ final class SimulatorAudioCapture {
             try writeManifest(state: .preparing)
 
             let processTap = try CoreAudioProcessTap(
-                sourceObjectIDs: sources.map(\.audioObjectID),
+                sources: sources,
                 outputURL: audioURL,
                 requestedDurationSeconds: requestedDurationSeconds
             )

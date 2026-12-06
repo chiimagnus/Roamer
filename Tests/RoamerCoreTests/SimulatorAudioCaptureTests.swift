@@ -136,6 +136,43 @@ final class SimulatorAudioCaptureTests: XCTestCase {
         )
     }
 
+    func testListenerRemovalOnlyAcceptsProvenRetiredSource() throws {
+        let missing: AudioObjectID = 42
+        XCTAssertNoThrow(try CoreAudioProcessTap.validateSourceListenerRemoval(
+            status: kAudioHardwareBadObjectError, objectID: missing, currentProcessIDs: { [] }
+        ))
+        XCTAssertThrowsError(try CoreAudioProcessTap.validateSourceListenerRemoval(
+            status: kAudioHardwareBadObjectError, objectID: missing, currentProcessIDs: { [missing] }
+        ))
+        XCTAssertThrowsError(try CoreAudioProcessTap.validateSourceListenerRemoval(
+            status: kAudioHardwareIllegalOperationError, objectID: missing, currentProcessIDs: { [] }
+        ))
+        XCTAssertNoThrow(try CoreAudioProcessTap.validateSourceListenerRemoval(
+            status: noErr, objectID: missing, currentProcessIDs: { XCTFail("unnecessary HAL lookup"); return [] }
+        ))
+        XCTAssertThrowsError(try CoreAudioProcessTap.validateSourceListenerRemoval(
+            status: kAudioHardwareBadObjectError, objectID: missing, currentProcessIDs: { throw NSError(domain: "HAL", code: 1) }
+        ))
+    }
+
+    func testActualHALRejectsUnknownProcessObject() throws {
+        let absent = AudioObjectID(kAudioObjectUnknown)
+        let queue = DispatchQueue(label: "roamer.tests.listener")
+        let listener: AudioObjectPropertyListenerBlock = { _, _ in XCTFail("invalid object called listener") }
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioProcessPropertyIsRunningOutput,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        let current = try Set(AudioHardwareSystem.shared.processes.map(\.id))
+        XCTAssertFalse(current.contains(absent))
+        let status = AudioObjectRemovePropertyListenerBlock(absent, &address, queue, listener)
+        XCTAssertEqual(status, kAudioHardwareBadObjectError)
+        XCTAssertNoThrow(try CoreAudioProcessTap.validateSourceListenerRemoval(
+            status: status, objectID: absent, currentProcessIDs: { current }
+        ))
+    }
+
     func testInvalidDurationFailsBeforeCreatingOutputDirectory() {
         let path = FileManager.default.temporaryDirectory
             .appendingPathComponent(UUID().uuidString)
