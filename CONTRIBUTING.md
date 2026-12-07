@@ -1,54 +1,80 @@
-# 参与 Roamer 开发
+# Contributing to Roamer
 
-Roamer 用 Swift CLI 控制 **Apple Vision Pro Simulator**；不支持实体 AVP 控制。
-用户上手看 [README](README.zh-CN.md)，开发者先读 [AGENTS.md](AGENTS.md) 和
-[文档索引](docs/README.md)。
+Roamer is a Swift CLI for **Apple Vision Pro Simulator**, not physical Vision Pro.
+Start with the [README](README.md) as a user, or with [AGENTS.md](AGENTS.md)
+and the [documentation index](docs/README.md) as a contributor.
 
-## 提交问题和需求
+## Report a bug or request a feature
 
-先检查 [Issues](https://github.com/chiimagnus/Roamer/issues) 和
-[Pull Requests](https://github.com/chiimagnus/Roamer/pulls)。
-Bug 说明实际／预期结果、最小复现步骤、Roamer 版本或提交、macOS、Xcode、visionOS Simulator
-版本及 booted 设备数量。涉及输入、AX 或 A/V 的问题，补充实际 App、输入模式、
-输出状态和是否有外部 debugger。
+Check existing [issues](https://github.com/chiimagnus/Roamer/issues) and
+[pull requests](https://github.com/chiimagnus/Roamer/pulls) first.
 
-日志、截图、设备识别信息及输出目录可能包含敏感内容，请先脱敏。漏洞遵守 [SECURITY.md](SECURITY.md)，
-不要在公开 Issue 放利用步骤或凭据。
+For bugs, include the actual and expected results, minimal reproduction steps,
+Roamer version or commit, macOS, Xcode, visionOS Simulator runtime, and the
+number of booted devices. For input, AX, or A/V issues, include the target
+App, input mode, output status, and whether an external debugger is attached.
 
-Feature 先说明要完成的用户任务与价值，并区分 Simulator 当前能力、尚待平台证实的私有功能和实体
-AVP 的另一个产品边界；不把未来支持写成已实现。
+Logs, screenshots, device identifiers, and output directories can contain
+private information. Redact them before sharing. Follow [SECURITY.md](SECURITY.md)
+for vulnerabilities; do not publish credentials or exploit instructions in an issue.
 
-## 开始修改
+For feature requests, describe the user task and its value. Distinguish current
+Simulator capabilities, unverified private platform capabilities, and physical
+Vision Pro as a separate product boundary. Do not describe future support as
+already implemented.
 
-构建环境与具体命令见 [development.md](docs/development.md)，
-分层与副作用 owner 见 [architecture.md](docs/architecture.md)。
-修改私有接口必须先读 [private-apis.md](docs/private-apis.md)，再定位当前 runtime 与调用链。
+## Make a change
 
-复杂需求使用既有 `.github/features/<slug>/` 记录意图、任务及实施证据；小而明确的改动无需新建计划。
-先理解已有代码，优先在失效不变量的所有者处修复，不添加第二套后端、宿主输入 fallback 或历史兼容垃圾。
+See [Development](docs/development.md) for setup and commands, and
+[Architecture](docs/architecture.md) for layers and side-effect ownership.
+Read [Private APIs](docs/private-apis.md) before changing private interfaces,
+then locate the current runtime and actual call chain.
 
-## 提交之前
+Use the existing `.github/features/<slug>/` structure for complex requirements,
+plans, and implementation evidence. Small, well-defined changes do not need a
+new plan. Understand the existing code and fix the failed invariant at its
+owner instead of adding another backend, host-input fallback, or obsolete
+compatibility code.
 
-[docs/testing.md](docs/testing.md#完成标准) 是**唯一完成标准**。代码变更必须尽可能覆盖受影响功能**全部适用测试环境、条件、异常、边界、极端情况及其组合**，有条件时逐项进行真实 Simulator／Fixture 验收。不能把 `swift test` 成功、CLI 返回 `ok` 或 CI 全绿当作完整 App 行为证据；每项未测条件需有原因、影响与补验。
+## Before submitting
 
-对可测试缺陷保留能确认真实前提的失败回归，执行 Red → Green → Refactor。
-同步受影响文档、索引、中英文用户说明及已消费的输出 schema；旧 prototype 与 fallback 在同一任务清理。
-纯文档变更按 testing 的文档验收检查，不无故启动或重启 Simulator。
+[Testing](docs/testing.md#definition-of-done) defines the single completion standard.
+Cover all applicable test environments, conditions, failures, boundaries,
+extremes, and feasible combinations. Run real Simulator and Fixture acceptance
+tests wherever possible. A passing `swift test`, CLI `ok`, or green CI run
+does not prove complete App behavior. Report each untested condition,
+its reason, impact, and follow-up verification.
 
-提交前审阅全部 diff、敏感信息与本地路径，执行 `git diff --check`。
-独立变更原子提交：中文标题概括结果；正文解释实际修改、原因、已执行验证与未测限制。
+For testable defects, preserve a failing regression that reproduces the actual
+precondition, then use Red → Green → Refactor. Update the affected guides,
+index, English and localized user documentation, and consumed output schemas.
+Remove replaced prototypes and fallbacks in the same change. For documentation
+alone, follow the documentation acceptance checks without unnecessarily
+starting or rebooting a Simulator.
 
-## Pull Request
+Review the full diff for correctness, private information, and local paths;
+run `git diff --check`. Commit independent changes atomically. Prefer a clear
+English subject for public contributions, and explain the actual change,
+rationale, completed verification, and untested limitations in the body.
 
-使用 [PR 模板](.github/PULL_REQUEST_TEMPLATE.md) 记录关联需求、根因、改动、已接受的取舍、
-尚未解决的缺陷以及实际验证。真实空间输入或媒体行为变化，
-尽可能附相同 Simulator 条件下的前后录屏与独立 oracle；非视觉改动无需制造 Demo。
+## Pull requests
 
-真实硬件、受保护服务、用户已有 Simulator 会话和第三方 App 并非默认测试资产。
-涉及 reboot、调试 attach、音频 tap 或全局输入模式的验证，必须先确保 ownership、许可与可恢复性；
-未授权的高影响操作不为追求覆盖而执行。
+Use the [PR template](.github/PULL_REQUEST_TEMPLATE.md) to describe the change
+and actual tests. Include related requirements, root cause, trade-offs, and
+unresolved defects when relevant. For visual, spatial-input, or media changes,
+include comparable evidence from the same Simulator conditions and an
+independent oracle where feasible. Use screenshots for static changes and
+recordings when motion or A/V synchronization matters; non-visual changes do
+not need a demo.
 
-## 许可与署名
+Physical hardware, protected services, existing user Simulator sessions, and
+third-party Apps are not default test assets. Before rebooting, attaching a
+debugger, tapping audio, or changing global input mode, confirm ownership,
+permission, and recoverability. Do not perform unauthorized high-impact
+operations merely to increase test coverage.
 
-本项目采用 [AGPL-3.0](LICENSE)，保留既有版权和许可原文。
-文档体系参考及第三方来源见 [NOTICE.md](NOTICE.md)。
+## License and attribution
+
+Roamer is licensed under [AGPL-3.0](LICENSE). Preserve existing copyright
+and license text. See [NOTICE.md](NOTICE.md) for documentation references and
+third-party attribution.

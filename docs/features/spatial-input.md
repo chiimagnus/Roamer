@@ -1,44 +1,56 @@
-# 空间输入
+# Spatial input
 
-负责 `home`、`pose`、`crown`、`indicator`、`gaze`、`click`、`long-press`、`double-click`、
-`magnify`、`rotate` 和 `drag`。
+Owns `home`, `pose`, `crown`, `indicator`, `gaze`, `click`, `long-press`,
+`double-click`, `magnify`, `rotate`, and `drag`.
 
 ## Invariants
 
-空间手势的输入坐标始终来自**最新 `roamer screenshot` 的原始 PNG 像素**。
-图片查看器的缩放尺寸不能作为输入坐标。
+Gesture coordinates always come from the **original PNG pixels of the latest
+`roamer screenshot`**. A scaled image preview is not a coordinate source.
 
-`pose` 只有发送成功后才保存；Simulator reboot 后旧 pose 不再复用。
+Persist `pose` only after successful delivery. Reboot invalidates old pose.
 
-Roamer 每次正常绑定当前 AVP Simulator 时默认开启 XROS **Show Gaze Target**。
-`indicator off` 只临时关闭，下一次正常绑定恢复开启。
+Every ordinary binding to the current AVP Simulator enables native XROS
+**Show Gaze Target** by default. `indicator off` disables it temporarily;
+the next ordinary binding enables it again.
 
-- screenshot pixels、Accessibility `nativeFrame`、scene reference space 是三个独立坐标域，
-  禁止用固定比例、偏移或经验值互转。
-- 最终命中由 visionOS hit-testing 决定；Roamer 不提供“点穿前景窗口”的深度选择。
-- 手势时长、scale、rotation 等参数进入私有 ABI 前必须完成范围与有限值校验。
-- 输入序列中途失败时，优先释放已经进入按下/捏合状态的输入，再返回原始错误。
-- 不增加宿主鼠标移动、窗口激活、固定屏幕坐标或录制回放 fallback。
-- `RoamerPrivateABI` 只处理 ABI，不拥有手势策略、参数规则或状态。
+- Screenshot pixels, Accessibility `nativeFrame`, and scene reference space
+  are three distinct coordinate systems. Never translate using fixed scales,
+  offsets, or guessed values.
+- visionOS performs final hit-testing. Roamer cannot select depth to click
+  through a foreground window.
+- Validate finite gesture duration, scale, rotation, and bounds before
+  private ABI calls.
+- If an input sequence fails, first release pressed/pinched state, then
+  report the original error.
+- Do not add host pointer movement, window activation, fixed macOS screen
+  coordinates, or recorded-playback fallbacks.
+- `RoamerPrivateABI` owns ABI boundaries, not gesture strategy, argument
+  rules, or state.
 
-## 机制与失败恢复
+## Mechanism and recovery
 
-Roamer 读取当前 display geometry 和本次 boot 保存的 head pose，计算 gaze ray，
-再通过 Simulator HID 发送手部轨迹。实际命中由目标 App 的交互状态决定。
+Roamer reads current display geometry and head pose for this boot, projects
+a gaze ray, and sends hand trajectories through Simulator HID. Actual
+hit-testing depends on the target App's interactive state.
 
-输入序列异常退出时先尽力释放本轮按下／捏合的状态；需要同时报告原始操作错误与清理失败，
-不能吞错或自动重放。
+On abnormal exit, attempt to release the pressed/pinched state owned by this
+run. Report both the original operation error and any cleanup failure.
+Do not swallow failures or replay input automatically.
 
-## 修改时
+## When changing behavior
 
-改变投影、head pose、轨迹采样或消息布局后，必须验证目标 App 确实收到预期手势，
-不能把“函数返回成功”当作结果。
+After changes to projection, head pose, trajectory sampling, or message
+layout, verify that the target App actually receives the intended gestures.
+A successful function return is not sufficient.
 
-新增手势优先复用现有 gaze / trajectory / HID 链；只有平台消息本身不同才扩展 ABI。
+Reuse the existing gaze, trajectory, and HID path for new gestures.
+Extend the ABI only when the platform message itself is different.
 
-## 验证
+## Verification
 
-真实验收至少覆盖 click / drag / magnify / rotate 的 App 回调、pose 的画面变化、
-progressive immersive space 中 Crown 的实际变化与恢复，同时确认宿主焦点和鼠标不变。
+Verify actual click/drag/magnify/rotate callbacks, visual changes after pose,
+actual Crown changes in a progressive immersive space and restoration to the
+initial state. Confirm host focus and pointer remain unchanged.
 
-完整规则见 [测试与验收](../testing.md)。
+See [Testing and acceptance](../testing.md).

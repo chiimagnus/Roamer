@@ -1,40 +1,44 @@
-# 键盘输入
+# Keyboard input
 
-负责 `key` 与 `type` 的长期约束。
-
-`key` 发送已验证的 HID usage / chord；`type` 把有限字符集转换为按键序列，
-并先确认当前 visionOS 输入模式受支持。
+Owns `key` and `type`. The `key` command sends verified HID usages and
+chords. The `type` command maps a limited character set to keystrokes after
+confirming that the visionOS input mode is supported.
 
 ## Invariants
 
-- `key` 与 `type` 都使用 Simulator HID，不发送 macOS 键盘事件。
-- 按键由 Simulator 当前输入焦点接收；AX ready 或目标 App 的 first responder 状态都不能证明它正在接收
-  Simulator 键盘输入。
-- modifier 必须有完整 down / up 配对，错误路径不能遗留按下状态。
-- `type` 当前只支持已验证的 visionOS English (US) 输入模式；Roamer 不自动切换输入法。
-- 不使用粘贴、clipboard 注入或宿主 IME 作为 fallback。
-- Xcode 27 AVP Simulator 当前不支持通过 Roamer 发送 Command modifier；
-  没有真实平台证据时不要仅根据 HID 表增加支持。
+- Both commands use Simulator HID, not macOS keyboard events.
+- Keystrokes go to the current Simulator input focus. AX readiness or an
+  App's first-responder state does not prove that it receives Simulator keys.
+- Modifiers require complete down/up pairs. Release them on failure.
+- `type` supports the verified visionOS English (US) input mode only.
+  Roamer does not switch input modes automatically.
+- Do not fall back to paste, clipboard injection, or the host IME.
+- Xcode 27 AVP Simulator does not currently support the Command modifier
+  through Roamer. Do not add support based only on the HID table.
 
-## 内部机制与失败恢复
+## Mechanism and recovery
 
-`KeyboardChord` 解析组合键，`KeyboardTextPlan` 先限定可表示的字符；
-`SimulatorHIDController` 在 Simulator 端发送按键与修饰键。`type` 在实际发送前检查当前输入模式，
-不自行改变用户的键盘设置。
+`KeyboardChord` parses chords. `KeyboardTextPlan` limits characters to
+representable input. `SimulatorHIDController` sends keys and modifiers
+inside the Simulator. Before sending text, check the actual input mode
+without changing the user's keyboard settings.
 
-发送中途失败或取消，必须释放已经按下的 modifier／key。CLI `ok` 不等于前台 App 收到字符，
-需独立键盘 oracle 证明。
+On interruption or failure, release modifiers and keys already held.
+CLI `ok` does not prove the foreground App received text; use an independent
+keyboard oracle.
 
-## 修改时
+## When changing behavior
 
-新增按键或字符时，先确认 USB HID usage 和 modifier，再分别更新解析与规划测试。
-字符“可以编码”不代表 Simulator 会产生目标文本。
+Verify USB HID usages and modifiers before adding keys or characters,
+then update parser and planning tests. An encodable character does not
+prove the Simulator produces the intended text.
 
-输入模式判断只负责拒绝未经验证的 `type`，不修改用户设置。
+Input-mode checks reject unverified `type` operations; they do not change
+the user's settings.
 
-## 验证
+## Verification
 
-使用 Simulator Fixture 的 **Key events** 和 **Raw key codes** 核对 down / up、
-modifierFlags 与最终文本结果。
+Use the Fixture's **Key events** and **Raw key codes** pages to verify down/up,
+`modifierFlags`, and final text.
 
-完整规则见 [测试与验收](../testing.md)。
+See [Testing and acceptance](../testing.md).

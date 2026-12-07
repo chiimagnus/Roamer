@@ -54,7 +54,9 @@ swift build -c release
 .build/release/roamer --help
 ```
 
-The examples below assume `.build/release/roamer` is available as `roamer`.
+The examples below describe this repository's current build and assume
+that executable is available as `roamer`. Installed releases can differ;
+check the selected binary's `roamer --help` before using newer options.
 
 For AI-assisted visionOS testing, use the [Roamer Skill](skills/roamer/SKILL.md).
 
@@ -129,8 +131,8 @@ Run `roamer --help` for the complete command syntax.
 - [Audio capture and recording](docs/features/audio-feedback.md)
 
 The [documentation index](docs/README.md) also links developer architecture, setup, testing,
-release, and private API boundaries. Feature documentation is currently maintained in Chinese;
-the CLI help is the command syntax source of truth.
+release, and private API boundaries. English is the primary documentation language;
+the selected CLI binary's help is the command syntax source of truth.
 
 ## Coordinate rule
 
@@ -161,7 +163,7 @@ coordinates again.
 
 ## Development
 
-Developer documentation is in Chinese. Start with [AGENTS.md](AGENTS.md) and the
+Start with [AGENTS.md](AGENTS.md) and the
 [docs index](docs/README.md); the [testing standard](docs/testing.md) owns the full unit,
 Simulator, Fixture, and host-safety acceptance requirements.
 

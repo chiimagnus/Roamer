@@ -2,14 +2,14 @@
 set -euo pipefail
 
 if [[ $# != 1 || -z "$1" ]]; then
-    echo "用法: bash Tests/SimulatorFixture/Tools/verify-feedback.sh <new-evidence-dir>" >&2
+    echo "Usage: bash Tests/SimulatorFixture/Tools/verify-feedback.sh <new-evidence-dir>" >&2
     exit 1
 fi
 tools_dir="$(cd "$(dirname "$0")" && pwd)"
 repo_dir="$(cd "$tools_dir/../../.." && pwd)"
 roamer="$repo_dir/.build/release/roamer"
 bundle="com.chiimagnus.RoamerTestApp"
-[[ -x "$roamer" ]] || { echo "请先构建 release CLI" >&2; exit 1; }
+[[ -x "$roamer" ]] || { echo "Build the release CLI first" >&2; exit 1; }
 evidence="$1"
 mkdir -m 700 -- "$evidence"
 
@@ -97,29 +97,29 @@ PY
 }
 
 coordinates() {
-    echo "请查看最新画面: $evidence/$1-observe/screenshot.png" >&2
-    read -r -p "$2（Simulator 像素，不是宿主屏幕；空输入/EOF 退出）: " -a points
-    [[ ${#points[@]} == "$3" ]] || { echo "坐标数量错误，停止而不发送动作" >&2; exit 1; }
+    echo "Inspect the latest screenshot: $evidence/$1-observe/screenshot.png" >&2
+    read -r -p "$2 (Simulator pixels, not host screen coordinates; empty input/EOF stops): " -a points
+    [[ ${#points[@]} == "$3" ]] || { echo "Wrong number of coordinates; stopping without sending an action" >&2; exit 1; }
 }
 
 oracle before
 debug_observe before
 scene before
-coordinates before "蓝色实体 click x y" 2
+coordinates before "Click the blue entity: x y" 2
 "$roamer" click "${points[@]}"
 oracle click
 observe click
 scene click
-coordinates click "蓝色实体 drag from-x from-y to-x to-y" 4
+coordinates click "Drag the blue entity: from-x from-y to-x to-y" 4
 "$roamer" drag "${points[@]}" 700
 oracle drag
 observe drag
 scene drag
-coordinates drag "Close space 按钮 x y" 2
+coordinates drag "Close space button: x y" 2
 "$roamer" click "${points[@]}"
 oracle closed
 observe closed
-coordinates closed "Open space 按钮 x y" 2
+coordinates closed "Open space button: x y" 2
 "$roamer" click "${points[@]}"
 oracle reopened
 observe reopened

@@ -51,7 +51,8 @@ swift build -c release
 .build/release/roamer --help
 ```
 
-以下示例假设 `.build/release/roamer` 已经可以通过 `roamer` 调用。
+以下示例以仓库当前构建为准，假设对应程序可通过 `roamer` 调用。
+已安装的发行版本可能不同；使用新选项前先查看该程序的 `roamer --help`。
 
 AI 辅助 visionOS 调试与验收请使用 [Roamer Skill](skills/roamer/SKILL.md)。
 
@@ -148,7 +149,7 @@ head pose、窗口布局或场景发生变化后，应重新截图再取点。
 
 ## 开发
 
-开发者文档使用中文。从 [AGENTS.md](AGENTS.md) 与 [docs 索引](docs/README.md)开始；
+开发者文档以英文为主。从 [AGENTS.md](AGENTS.md) 与 [docs 索引](docs/README.md) 开始；
 唯一的测试完成标准在 [testing.md](docs/testing.md)，负责单元、真实 Simulator、
 Fixture 和宿主安全验收。
 

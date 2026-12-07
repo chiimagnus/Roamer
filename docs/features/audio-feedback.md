@@ -1,104 +1,164 @@
-# Simulator 音频与音画录制
+# Simulator audio and A/V recording
 
-负责 `audio status`、`audio capture` 和 `record` 的长期边界。
+Owns the long-term contracts for `audio status`, `audio capture`, and `record`.
 
 ## Invariants
 
-- `audio status` 只读当前 AVP Simulator 的输入/输出路由和可用宿主设备；查询失败直接报错，
-  不用缓存或 plist 冒充当前结果。
-- `audio capture` 只采集启动时属于当前 AVP Simulator 的音频进程集合；
-  集合内进程稍后开始输出时会原生刷新 tap，新启动的进程仍不会动态加入，也不会混入 Mac 其它 App。
-- `record` 直接读取唯一 AVP Simulator 的原生 framebuffer，并复用同一套音频采集；
-  不启动 `simctl recordVideo`，不另建音频后端或回退桌面录屏。
-- 默认最大 1920×1080、不放大源画面、目标 30 fps、HEVC、目标视频码率 4 Mbit/s。
-  VideoToolbox 在编码前缩放，保持画面比例和已验证的色彩信息；每帧只做一次硬件编码。
-  `--native` 使用原始像素尺寸与显示刷新率，仍为实时有损编码；
-  例如 3840×2160、60 Hz 源的默认目标为 32 Mbit/s。自定义 fps 不得超过实际显示刷新率，
-  不以插帧或重复写入凑足帧数。仅发布双轨可解码且结束于同一整数 PCM 采样时刻的 MOV。
-- 本模块不修改用户 Input / Output route，因此失败或中断时没有“恢复路由”步骤。
-- Roamer 整体要求 macOS 26.6+、Xcode 27+ 和 visionOS 27+ Simulator；
-  CoreAudio Process Tap 的更早 availability 不再作为产品兼容基线。
+- `audio status` reads the current AVP Simulator input/output route and
+  available host devices. Fail on lookup errors rather than substituting
+  cached data or plists.
+- `audio capture` captures only the set of audio processes belonging to
+  the current AVP Simulator at startup. The native tap is refreshed when
+  an existing member starts producing audio later. New processes do not
+  join the set, and other Mac Apps are excluded.
+- `record` reads the single AVP Simulator's native framebuffer directly
+  and shares the same audio capture implementation. It does not run
+  `simctl recordVideo`, create another audio backend, or capture the desktop.
+- Defaults: fit within 1920×1080 without upscaling, target 30 fps, HEVC,
+  and target video bitrate 4 Mbit/s. VideoToolbox scales before encoding
+  while preserving aspect ratio and verified color information.
+  Each frame is hardware-encoded once. `--native` uses original pixel
+  dimensions and display refresh rate, with real-time lossy encoding.
+  For example, a 3840×2160, 60 Hz source targets 32 Mbit/s by default.
+  Custom fps cannot exceed actual refresh rate; do not interpolate or
+  repeat frames to inflate the count. Publish only a decodable two-track
+  MOV whose tracks end at the same integer PCM sample time.
+- These operations do not change the user's input/output route, so failure
+  and interruption require no route restoration.
+- Roamer requires macOS 26.6+, Xcode 27+, and a visionOS 27+ Simulator.
+  Earlier availability of CoreAudio Process Tap is not a product
+  compatibility baseline.
 
-## 捕获状态与失败恢复
+## Capture state and recovery
 
-CoreAudio Process Tap 负责本轮 Simulator 来源的 PCM，HostRoute 只提供路由状态。
-音频采集、实时视频编码和容器写入各自拥有资源；停止、中断和失败后必须释放本轮 tap、aggregate、编码器和 writer，
-不向宿主录音后端回退。
-采集只允许原有进程身份参与 tap 刷新；原对象退出后不加入新进程。
-枚举、安装或注销监听器时，对象已退出仅以 HAL BadObject 与当前 process list 证实为准；
-其它错误保留为真实失败。先终止刷新，再清理 IOProc 与 writer。
-写入错误或持续无音频帧进展使采集失败，不无限等待。
+CoreAudio Process Tap captures PCM from the selected Simulator sources.
+HostRoute provides route state only. Audio capture, real-time video encoding,
+and container writing each own their resources. Release this operation's
+tap, aggregate, encoder, and writer on stop, interruption, or failure.
+Do not fall back to host recording.
 
-直接录制的唯一视频来源是 CoreSimulator 主显示屏 IOSurface：验证私有 protocol/selector ABI、
-唯一主屏、boot、surface 身份、尺寸、BGRA SDR 色彩与刷新率。运行中在独立队列检查来源身份，
-来源改变即失败，不重新绑定到未知画面。当前不支持未知像素格式或 HDR 源，也不改变 Simulator 显示配置。
+Refresh the tap only for original process identities. Do not add new
+processes after an original object exits. When enumerating, registering,
+or unregistering listeners, treat an object as retired only when HAL
+reports BadObject and the current process list confirms its absence.
+Preserve other errors. Stop refresh before cleaning up IOProc and writer.
+Write failure or sustained lack of audio-frame progress fails the capture;
+do not wait indefinitely.
 
-通过运行时 ABI 已验证的 SimScreen 原生帧通知读取共享 surface。
-帧通知与音频回调、编码和容器写入各自独立；降低帧率时按宿主时钟采样。
-VideoToolbox 将像素转换到目标尺寸的独立 NV12 像素池；复制期间 seed 改变则舍弃该次快照，
-不把可变源 surface 交给编码器。相同 seed 可以复用已取得的不可变快照。
-原生通知没有呈现时间参数，使用实际快照宿主时刻；记录实际通知数、掉帧及最长帧间隔。
+The sole direct-recording video source is the CoreSimulator main display
+IOSurface. Verify private protocol/selector ABI, unique main display,
+boot and surface identity, dimensions, BGRA SDR color, and refresh rate.
+Check source identity on an independent queue during capture. Fail on
+source changes instead of rebinding to unknown content. Unknown pixel
+formats and HDR sources are not supported; do not modify display settings.
 
-VideoToolbox 异步硬件编码每帧一次，按提交顺序交付压缩样本，
-AVAssetWriter 将其与 PCM16 实时写入同一 MOV；仅在正常结束时排空编码器。
-两秒上限的待写入 PCM/压缩样本及有界像素池避免随录制时间增长；写入、音画进展或结束失败即终止，
-不回退软件编码。平均码率为软目标，另设置一秒窗口 150% 目标视频码率限制。
-录制后的工作仅包括关闭容器、验证与发布，不进行视频转码。
-SIGINT/SIGTERM 与 Task 取消不发布 completed；保留可用的 WAV、partial 文件及失败清单。
-媒体写入前在同一输出卷实际分配少量终止清单空间；关闭媒体后释放，使磁盘写满时仍可原子发布失败清单。
-预留文件不会留在正常完成或已处理的失败目录中；卷被移除、权限撤销或 SIGKILL 不属于可保证的收尾条件。
+Read the shared surface through ABI-verified native SimScreen frame
+notifications. Frame notification, audio callback, encoding, and
+container writing are independent. Sample against the host clock when
+reducing frame rate. VideoToolbox converts pixels into an independent
+NV12 pixel-buffer pool at the target dimensions. Discard a snapshot if
+its seed changes during copying; never pass a mutable source surface to
+the encoder. Reuse an already captured immutable snapshot when its seed
+is unchanged. Native notifications have no presentation timestamp;
+use the actual snapshot host time. Record notification counts, dropped
+frames, and maximum frame gap.
 
-## 输出与状态
+VideoToolbox performs one asynchronous hardware encoding pass per frame
+and delivers compressed samples in submission order. AVAssetWriter writes
+them and PCM16 into the same MOV in real time. Drain the encoder only
+during normal completion. Bound pending PCM and compressed samples to
+two seconds, and bound the pixel-buffer pool, to avoid growth with
+recording duration. Fail on writing, A/V progress, or completion errors
+rather than falling back to software encoding. Average bitrate is a
+soft target, with an additional one-second limit of 150% of the target
+video bitrate. After capture, close, verify, and publish the container;
+do not transcode the video.
 
-`audio capture` 的输出目录必须是新目录：
+SIGINT/SIGTERM and Task cancellation do not publish `completed`.
+Retain available WAV, partial files, and failure manifests. Before media
+writes, allocate a small terminal-manifest reserve on the same output
+volume; release it after closing media so a failed manifest can still
+be published atomically if the disk fills. No reserve file remains after
+successful completion or handled failure. Volume removal, permission
+revocation, and SIGKILL are outside guaranteed cleanup conditions.
 
-- `audio.wav`：本次 PCM；
-- `audio.json`：音频来源、格式、路由和时间信息的唯一真源。
+## Outputs and states
 
-`audio.json state=recording` 只在第一批真实音频到达后发布；采集时长按实际帧数计算。
-固定时长向上量化到一个 PCM 样本，最后一批 HAL 缓冲按实际目标截取，WAV 与 MOV 接收同一份样本。
-普通 WAV 的 RIFF 尺寸无法容纳请求的 PCM 时使用 RF64 WAV。
-SIGINT / SIGTERM 会停止本轮采集、保留已有证据并清理本轮资源。
+Use a new output directory for `audio capture`:
 
-`record` 实时写入本轮新目录中的 `recording.partial.mov`，不生成另一份原始视频。
-完成后验证实际双轨、尺寸、codec 和时间窗，将同一文件更名为 `recording.mov`。
-保留小体积 PCM WAV 作为本轮失败诊断及音频采集证据；成功默认删除 WAV，
-`--keep-raw` 则保留它。成功默认只有 `recording.mov`、`recording.json` 和 `audio.json`。
-缩放发生在采集之后、编码之前，并不降低 Simulator 本身的渲染分辨率。
+- `audio.wav`: captured PCM.
+- `audio.json`: authoritative source, format, route, and timing information.
 
-- `recording.json` schemaVersion 3：实际存在的媒体路径、源 framebuffer、目标 fps/码率、
-  成片格式与文件大小、音频首样本 host time、视频首样本偏移和实际帧数、丢帧及写入统计。
-  不再描述中间视频、录制子进程或事后视频裁切。
-- `audio.json` schemaVersion 2 仍是音频来源、格式、路由和时间信息的唯一真源；删除 WAV 时省略 `audioFile`。
-- `state=recording` 在视频快照与真实音频 ready 后发布。
-- `state=finalizing` 表示已验证并发布成片，正在清理中间 WAV；此状态不算整次操作完成。
-  清理失败报告 failed，保留实际存在的证据。全部发布及清理成功后才进入 completed。
+Publish `audio.json state=recording` only after the first actual audio
+arrives. Duration follows the actual sample count. Round fixed-duration
+requests up to one PCM sample and trim the final HAL buffer to the
+target. WAV and MOV receive the same samples. Use RF64 WAV if ordinary
+RIFF cannot represent the requested PCM size. SIGINT/SIGTERM stop this
+capture, preserve available evidence, and clean up owned resources.
 
-音频样本以第一批实际 PCM 的 host time 为原点，视频快照按同一宿主时钟标时。
-固定时长以实际 PCM 样本数结束；正常提前结束以已接收音频帧数决定共同窗口。
-首个视频快照来自音频开始前已显示的画面（或允许时间窗内的真实首帧）。
-超出时间容差的前置快照只有在来源身份与 IOSurface seed 确认未变化时才能使用；否则明确失败。
-短于视频帧周期的请求也不等待下一帧。编码时间窗不越过已接收 PCM，最终双轨结束时间精确到整数样本。
-等待 `recording.json` 的 `state=recording` 后，向本次 Roamer 进程（`recordingProcessPID`）
-发送 SIGUSR1 正常提前结束；SIGINT/SIGTERM 仍表示取消，准备阶段提前完成请求明确失败。
-`completionReason` 区分达到时长和主动完成。
+For `record`, write `recording.partial.mov` in the new directory in real
+time. Do not generate a second raw video. After verifying both tracks,
+dimensions, codec, and time window, rename that file to `recording.mov`.
+Retain the PCM WAV during recording for audio evidence and failure
+diagnostics. Remove it on success unless `--keep-raw` is specified.
+By default, successful output contains only `recording.mov`,
+`recording.json`, and `audio.json`. Scaling occurs after capture and
+before encoding; it does not lower the Simulator rendering resolution.
 
-## 私有边界
+- `recording.json` schemaVersion 3 records actual media paths, source
+  framebuffer, target fps/bitrate, final format and size, audio first
+  sample host time, video first sample offset, actual frame count, drops,
+  and write statistics. It no longer describes intermediate video,
+  recording subprocesses, or post-capture video trimming.
+- `audio.json` schemaVersion 2 remains authoritative for audio source,
+  format, route, and timing. Omit `audioFile` when WAV is removed.
+- Publish `state=recording` after both video snapshot and actual audio
+  are ready.
+- `state=finalizing` means the finished movie has been verified and
+  published and the intermediate WAV is being cleaned up. It is not
+  operation completion. Cleanup failure reports `failed` and preserves
+  actual remaining evidence. Publish `completed` only after publication
+  and cleanup both succeed.
 
-路由状态只来自当前 CoreSimulator HostRoute；私有协议或 selector 不符合当前 runtime 时 fail fast，
-不通过 KVC、Device Hub 文案、Apple plist 或旧结果猜路由。
+The first actual PCM host time is the audio origin; video snapshots use
+the same host clock. Fixed-duration capture ends at the actual PCM sample
+count. Normal early completion uses the number of received audio frames
+to define the shared window. The first video snapshot comes from the image
+displayed before audio begins, or a real first frame within tolerance.
+Use an older snapshot outside tolerance only if source identity and
+IOSurface seed prove it is unchanged; otherwise fail explicitly.
 
-CoreAudio Process Tap 独立负责 PCM；HostRoute 只提供路由状态。
-瞬时 AudioObjectID、tap、aggregate、IOSurface 和 writer 状态都不写入 `SimulatorStateStore`。
+Even a request shorter than one video period does not wait for the next
+frame. Encoded video does not extend beyond accepted PCM. Both tracks
+end precisely at an integer sample time.
 
-## 验证
+After `recording.json` reaches `state=recording`, send SIGUSR1 to the
+Roamer process identified by `recordingProcessPID` to finish normally
+before the requested duration. SIGINT/SIGTERM cancel. Early completion
+during preparation fails explicitly. `completionReason` distinguishes
+duration reached from requested completion.
 
-真实验收重点验证：
+## Private interface boundaries
 
-- Simulator tone 能被采到，宿主干扰被隔离；
-- 正常结束、SIGUSR1 提前结束、SIGINT／SIGTERM 取消及音源退出后无本轮资源残留；
-- A/V 可解码并同步；本地原生媒体集成回归检查 IOSurface 快照所有权、H.264、HEVC、PCM16、
-  动态画面、实际结束时间窗、尺寸、采样统计、WAV 清理、错误参数、时钟错误与取消；
-- audio route、macOS 前台 App 和鼠标前后不变。
+Route state comes exclusively from current CoreSimulator HostRoute.
+Fail fast on incompatible protocols or selectors; do not infer routes
+from KVC, Device Hub text, Apple plists, or stale results.
 
-完整规则见 [测试与验收](../testing.md)。
+CoreAudio Process Tap owns PCM; HostRoute reports routes only.
+Transient AudioObjectIDs, taps, aggregates, IOSurfaces, and writer state
+are not stored in `SimulatorStateStore`.
+
+## Verification
+
+Real acceptance covers:
+
+- Capturing the Simulator tone and rejecting host interference.
+- No owned resources remaining after normal completion, SIGUSR1 early
+  completion, SIGINT/SIGTERM cancellation, and source exit.
+- Decodable, synchronized A/V. Local native media integration regressions
+  cover IOSurface snapshot ownership, H.264, HEVC, PCM16, dynamic images,
+  actual ending time windows, dimensions, sampling statistics, WAV cleanup,
+  invalid arguments, clock errors, and cancellation.
+- Unchanged audio route, foreground macOS App, and host pointer.
+
+See [Testing and acceptance](../testing.md).
