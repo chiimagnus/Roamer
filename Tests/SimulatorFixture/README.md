@@ -134,6 +134,21 @@ XROS 官方 Simulator UI 的 increase/decrease 本身就是
 验收结束用官方 absolute 调用恢复起点，并再次主动查询确认恢复。
 不要在 `.mixed` / `.full` 空间里用“命令返回 ok”代替真实沉浸度变化。
 
+## 独立录制验收
+
+在唯一已启动的 AVP Simulator 上，无需切换当前 App，即可用本轮独占的音频测试进程验证
+原音源延迟发声、退出、新音源与宿主干扰隔离、路由不变及 MOV/PCM 精确时间窗。
+需要 Xcode、Python 3 和 ffmpeg/ffprobe；使用新证据目录：
+
+```bash
+python3 Tests/SimulatorFixture/Tools/verify-recording.py .build/release/roamer \
+    .build/acceptance/record-native --device <booted-avp-udid> --duration 90 --native
+```
+
+去掉 `--native` 使用 720p24 验收配置；时长至少 18 秒。脚本编译并结束本轮音频源，
+保留实际录制、清单和校验结果。原生画质验收还须核对帧率、掉帧、色彩和同场景系统录制，
+不可只凭文件存在或尺寸相同断言画质一致。
+
 ## 人工边界
 
 以下内容不能由脚本绿色状态代替：

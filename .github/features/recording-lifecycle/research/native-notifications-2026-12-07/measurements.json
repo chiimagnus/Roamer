@@ -1,0 +1,1232 @@
+{
+  "environment": {
+    "macOS": "27.3",
+    "Xcode": "27.2 beta",
+    "visionOSSimulator": "27.2",
+    "host": "M1 Pro",
+    "framebuffer": "3840x2160 BGRA SDR P3_D65 IEC_sRGB 60Hz"
+  },
+  "systemBaseline": {
+    "hevc": {
+      "codec_name": "hevc",
+      "width": 3840,
+      "height": 2160,
+      "color_space": "bt709",
+      "color_transfer": "iec61966-2-1",
+      "color_primaries": "smpte432",
+      "avg_frame_rate": "361200/6017",
+      "duration": "10.023333",
+      "bit_rate": "12016608",
+      "nb_frames": "602"
+    },
+    "h264": {
+      "codec_name": "h264",
+      "width": 3840,
+      "height": 2160,
+      "color_space": "bt709",
+      "color_transfer": "iec61966-2-1",
+      "color_primaries": "smpte432",
+      "avg_frame_rate": "38760/701",
+      "duration": "11.668333",
+      "bit_rate": "32453649",
+      "nb_frames": "646"
+    },
+    "independentStaticSceneSSIM": 0.993836
+  },
+  "native210sBeforeFinalReview": {
+    "verification": {
+      "ready": "recording",
+      "duration": 210,
+      "amplitudes": {
+        "initial": 0.0799951897750074,
+        "host": 8.289269246270251e-07,
+        "newGuest": 6.936404591930026e-07,
+        "late": 0.07998932411763386
+      },
+      "pcmBytes": 40320000,
+      "peaks": {
+        "rssKiB": 46704,
+        "fileBytes": 146419115
+      },
+      "streams": [
+        {
+          "index": 0,
+          "codec_name": "hevc",
+          "width": 3840,
+          "height": 2160,
+          "color_transfer": "iec61966-2-1",
+          "color_primaries": "smpte432",
+          "avg_frame_rate": "12511/210",
+          "duration": "210.000000",
+          "nb_frames": "12511"
+        },
+        {
+          "index": 1,
+          "codec_name": "pcm_s16le",
+          "avg_frame_rate": "0/0",
+          "duration": "210.000000",
+          "nb_frames": "10080000"
+        }
+      ],
+      "statistics": {
+        "captureQueueDrops": 0,
+        "concurrentSurfaceWrites": 89,
+        "droppedVideoFrames": 89,
+        "firstVideoHostTime": 6617428608448,
+        "firstVideoOffsetSeconds": -0.01287075,
+        "maxAudioClockErrorSeconds": 6.666880381089868e-10,
+        "maxSnapshotSeconds": 0.03037725,
+        "maxSourceCheckSeconds": 0.040503875,
+        "maxVideoGapSeconds": 0.051770833333333335,
+        "pixelPoolExhaustions": 0,
+        "sourceNotifications": 12609,
+        "videoFrames": 12511,
+        "writerBackpressureWaits": 0
+      },
+      "routeUnchanged": true
+    },
+    "recording": {
+      "state": "completed",
+      "completionReason": "durationReached",
+      "requestedDurationSeconds": 210,
+      "finalDurationSeconds": 210,
+      "finalRecordingBytes": 106091526,
+      "finalVideo": {
+        "codec": "hvc1",
+        "estimatedBitRate": 2499031,
+        "height": 2160,
+        "nominalFrameRate": 59.57619,
+        "width": 3840
+      },
+      "sourceFramebuffer": {
+        "colorPrimaries": "P3_D65",
+        "height": 2160,
+        "refreshRate": 60,
+        "transferFunction": "IEC_sRGB",
+        "width": 3840
+      },
+      "targetFramesPerSecond": 60,
+      "targetVideoBitRate": 32000000,
+      "statistics": {
+        "captureQueueDrops": 0,
+        "concurrentSurfaceWrites": 89,
+        "droppedVideoFrames": 89,
+        "firstVideoHostTime": 6617428608448,
+        "firstVideoOffsetSeconds": -0.01287075,
+        "maxAudioClockErrorSeconds": 6.666880381089868e-10,
+        "maxSnapshotSeconds": 0.03037725,
+        "maxSourceCheckSeconds": 0.040503875,
+        "maxVideoGapSeconds": 0.051770833333333335,
+        "pixelPoolExhaustions": 0,
+        "sourceNotifications": 12609,
+        "videoFrames": 12511,
+        "writerBackpressureWaits": 0
+      }
+    }
+  },
+  "native90sRetainedImplementation": {
+    "verification": {
+      "ready": "recording",
+      "duration": 90,
+      "amplitudes": {
+        "initial": 0.07999494712878863,
+        "host": 7.13361558580042e-07,
+        "newGuest": 3.576662409464256e-07,
+        "late": 0.07999108055402648
+      },
+      "pcmBytes": 17280000,
+      "peaks": {
+        "rssKiB": 49328,
+        "fileBytes": 75918833
+      },
+      "streams": [
+        {
+          "index": 0,
+          "codec_name": "hevc",
+          "width": 3840,
+          "height": 2160,
+          "color_transfer": "iec61966-2-1",
+          "color_primaries": "smpte432",
+          "avg_frame_rate": "1783/30",
+          "duration": "90.000000",
+          "nb_frames": "5349"
+        },
+        {
+          "index": 1,
+          "codec_name": "pcm_s16le",
+          "avg_frame_rate": "0/0",
+          "duration": "90.000000",
+          "nb_frames": "4320000"
+        }
+      ],
+      "statistics": {
+        "captureQueueDrops": 0,
+        "concurrentSurfaceWrites": 50,
+        "droppedVideoFrames": 51,
+        "firstVideoHostTime": 6634111383502,
+        "firstVideoOffsetSeconds": -0.004391458,
+        "maxAudioClockErrorSeconds": 6.666738272542716e-10,
+        "maxSnapshotSeconds": 0.025443958,
+        "maxSourceCheckSeconds": 0.062716625,
+        "maxVideoGapSeconds": 0.0685,
+        "pixelPoolExhaustions": 3,
+        "sourceNotifications": 5409,
+        "videoFrames": 5349,
+        "writerBackpressureWaits": 642
+      },
+      "routeUnchanged": true
+    },
+    "recording": {
+      "state": "completed",
+      "completionReason": "durationReached",
+      "requestedDurationSeconds": 90,
+      "finalDurationSeconds": 90,
+      "finalRecordingBytes": 59522140,
+      "finalVideo": {
+        "codec": "hvc1",
+        "estimatedBitRate": 3748245.5,
+        "height": 2160,
+        "nominalFrameRate": 59.433334,
+        "width": 3840
+      },
+      "sourceFramebuffer": {
+        "colorPrimaries": "P3_D65",
+        "height": 2160,
+        "refreshRate": 60,
+        "transferFunction": "IEC_sRGB",
+        "width": 3840
+      },
+      "targetFramesPerSecond": 60,
+      "targetVideoBitRate": 32000000,
+      "statistics": {
+        "captureQueueDrops": 0,
+        "concurrentSurfaceWrites": 50,
+        "droppedVideoFrames": 51,
+        "firstVideoHostTime": 6634111383502,
+        "firstVideoOffsetSeconds": -0.004391458,
+        "maxAudioClockErrorSeconds": 6.666738272542716e-10,
+        "maxSnapshotSeconds": 0.025443958,
+        "maxSourceCheckSeconds": 0.062716625,
+        "maxVideoGapSeconds": 0.0685,
+        "pixelPoolExhaustions": 3,
+        "sourceNotifications": 5409,
+        "videoFrames": 5349,
+        "writerBackpressureWaits": 642
+      }
+    }
+  },
+  "compact18sAfterReview": {
+    "verification": {
+      "ready": "recording",
+      "duration": 18,
+      "amplitudes": {
+        "initial": 0.07999373124126223,
+        "host": 1.0009264323252172e-06,
+        "newGuest": 7.2544664243196e-07,
+        "late": 0.0799891373504185
+      },
+      "pcmBytes": 3456000,
+      "peaks": {
+        "rssKiB": 44544,
+        "fileBytes": 7290406
+      },
+      "streams": [
+        {
+          "index": 0,
+          "codec_name": "hevc",
+          "width": 1280,
+          "height": 720,
+          "color_transfer": "iec61966-2-1",
+          "color_primaries": "smpte432",
+          "avg_frame_rate": "433/18",
+          "duration": "18.000000",
+          "nb_frames": "433"
+        },
+        {
+          "index": 1,
+          "codec_name": "pcm_s16le",
+          "avg_frame_rate": "0/0",
+          "duration": "18.000000",
+          "nb_frames": "864000"
+        }
+      ],
+      "statistics": {
+        "captureQueueDrops": 0,
+        "concurrentSurfaceWrites": 3,
+        "droppedVideoFrames": 0,
+        "firstVideoHostTime": 6624418661475,
+        "firstVideoOffsetSeconds": -0.01650075,
+        "maxAudioClockErrorSeconds": 6.66666721826914e-10,
+        "maxSnapshotSeconds": 0.009039666,
+        "maxSourceCheckSeconds": 0.014627541,
+        "maxVideoGapSeconds": 0.05925,
+        "pixelPoolExhaustions": 0,
+        "sourceNotifications": 1089,
+        "videoFrames": 433,
+        "writerBackpressureWaits": 0
+      },
+      "routeUnchanged": true
+    },
+    "recording": {
+      "state": "completed",
+      "completionReason": "durationReached",
+      "requestedDurationSeconds": 18,
+      "finalDurationSeconds": 18,
+      "finalRecordingBytes": 3826708,
+      "finalVideo": {
+        "codec": "hvc1",
+        "estimatedBitRate": 161222.67,
+        "height": 720,
+        "nominalFrameRate": 24.055555,
+        "width": 1280
+      },
+      "sourceFramebuffer": {
+        "colorPrimaries": "P3_D65",
+        "height": 2160,
+        "refreshRate": 60,
+        "transferFunction": "IEC_sRGB",
+        "width": 3840
+      },
+      "targetFramesPerSecond": 24,
+      "targetVideoBitRate": 4000000,
+      "statistics": {
+        "captureQueueDrops": 0,
+        "concurrentSurfaceWrites": 3,
+        "droppedVideoFrames": 0,
+        "firstVideoHostTime": 6624418661475,
+        "firstVideoOffsetSeconds": -0.01650075,
+        "maxAudioClockErrorSeconds": 6.66666721826914e-10,
+        "maxSnapshotSeconds": 0.009039666,
+        "maxSourceCheckSeconds": 0.014627541,
+        "maxVideoGapSeconds": 0.05925,
+        "pixelPoolExhaustions": 0,
+        "sourceNotifications": 1089,
+        "videoFrames": 433,
+        "writerBackpressureWaits": 0
+      }
+    }
+  },
+  "shortMatrixBeforeRationalEndFix": [
+    {
+      "seconds": "0.000001",
+      "repeat": 0,
+      "rc": 0,
+      "expected": 1,
+      "wav": 1,
+      "manifest": 1,
+      "duration": 2.0833333333333333e-05,
+      "videoFrames": 1,
+      "failure": null
+    },
+    {
+      "seconds": "0.000001",
+      "repeat": 1,
+      "rc": 0,
+      "expected": 1,
+      "wav": 1,
+      "manifest": 1,
+      "duration": 2.0833333333333333e-05,
+      "videoFrames": 1,
+      "failure": null
+    },
+    {
+      "seconds": "0.000001",
+      "repeat": 2,
+      "rc": 0,
+      "expected": 1,
+      "wav": 1,
+      "manifest": 1,
+      "duration": 2.0833333333333333e-05,
+      "videoFrames": 1,
+      "failure": null
+    },
+    {
+      "seconds": "0.001",
+      "repeat": 0,
+      "rc": 0,
+      "expected": 48,
+      "wav": 48,
+      "manifest": 48,
+      "duration": 0.001,
+      "videoFrames": 1,
+      "failure": null
+    },
+    {
+      "seconds": "0.001",
+      "repeat": 1,
+      "rc": 0,
+      "expected": 48,
+      "wav": 48,
+      "manifest": 48,
+      "duration": 0.001,
+      "videoFrames": 1,
+      "failure": null
+    },
+    {
+      "seconds": "0.001",
+      "repeat": 2,
+      "rc": 0,
+      "expected": 48,
+      "wav": 48,
+      "manifest": 48,
+      "duration": 0.001,
+      "videoFrames": 1,
+      "failure": null
+    },
+    {
+      "seconds": "0.01",
+      "repeat": 0,
+      "rc": 0,
+      "expected": 480,
+      "wav": 480,
+      "manifest": 480,
+      "duration": 0.01,
+      "videoFrames": 1,
+      "failure": null
+    },
+    {
+      "seconds": "0.02",
+      "repeat": 0,
+      "rc": 0,
+      "expected": 960,
+      "wav": 960,
+      "manifest": 960,
+      "duration": 0.02,
+      "videoFrames": 1,
+      "failure": null
+    },
+    {
+      "seconds": "0.02",
+      "repeat": 1,
+      "rc": 0,
+      "expected": 960,
+      "wav": 960,
+      "manifest": 960,
+      "duration": 0.02,
+      "videoFrames": 1,
+      "failure": null
+    },
+    {
+      "seconds": "0.02",
+      "repeat": 2,
+      "rc": 0,
+      "expected": 960,
+      "wav": 960,
+      "manifest": 960,
+      "duration": 0.02,
+      "videoFrames": 1,
+      "failure": null
+    },
+    {
+      "seconds": "0.05",
+      "repeat": 0,
+      "rc": 0,
+      "expected": 2400,
+      "wav": 2400,
+      "manifest": 2400,
+      "duration": 0.05,
+      "videoFrames": 2,
+      "failure": null
+    },
+    {
+      "seconds": "0.1",
+      "repeat": 0,
+      "rc": 0,
+      "expected": 4800,
+      "wav": 4800,
+      "manifest": 4800,
+      "duration": 0.1,
+      "videoFrames": 3,
+      "failure": null
+    },
+    {
+      "seconds": "0.25",
+      "repeat": 0,
+      "rc": 0,
+      "expected": 12000,
+      "wav": 12000,
+      "manifest": 12000,
+      "duration": 0.25,
+      "videoFrames": 8,
+      "failure": null
+    },
+    {
+      "seconds": "0.5",
+      "repeat": 0,
+      "rc": 0,
+      "expected": 24000,
+      "wav": 24000,
+      "manifest": 24000,
+      "duration": 0.5,
+      "videoFrames": 16,
+      "failure": null
+    },
+    {
+      "seconds": "1",
+      "repeat": 0,
+      "rc": 0,
+      "expected": 48000,
+      "wav": 48000,
+      "manifest": 48000,
+      "duration": 1,
+      "videoFrames": 31,
+      "failure": null
+    },
+    {
+      "seconds": "1.001",
+      "repeat": 0,
+      "rc": 0,
+      "expected": 48048,
+      "wav": 48048,
+      "manifest": 48048,
+      "duration": 1.0009791666666668,
+      "videoFrames": 31,
+      "failure": null
+    }
+  ],
+  "edgeMatrix": [
+    {
+      "case": "default",
+      "rc": 0,
+      "state": "completed",
+      "completion": "durationReached",
+      "duration": 3,
+      "frames": 144000,
+      "video": {
+        "codec": "hvc1",
+        "estimatedBitRate": 392634.66,
+        "height": 1080,
+        "nominalFrameRate": 30,
+        "width": 1920
+      },
+      "statistics": {
+        "captureQueueDrops": 0,
+        "concurrentSurfaceWrites": 1,
+        "droppedVideoFrames": 0,
+        "firstVideoHostTime": 6625373869499,
+        "firstVideoOffsetSeconds": -0.004650416,
+        "maxAudioClockErrorSeconds": 6.66666721826914e-10,
+        "maxSnapshotSeconds": 0.010701583,
+        "maxSourceCheckSeconds": 0.010192291,
+        "maxVideoGapSeconds": 0.048666666666666664,
+        "pixelPoolExhaustions": 0,
+        "sourceNotifications": 190,
+        "videoFrames": 90,
+        "writerBackpressureWaits": 0
+      },
+      "files": [
+        "audio.json",
+        "recording.json",
+        "recording.mov"
+      ],
+      "elapsed": 4.109,
+      "failure": null
+    },
+    {
+      "case": "native-h264",
+      "rc": 0,
+      "state": "completed",
+      "completion": "durationReached",
+      "duration": 5,
+      "frames": 240000,
+      "video": {
+        "codec": "avc1",
+        "estimatedBitRate": 1683332.8,
+        "height": 2160,
+        "nominalFrameRate": 56.4,
+        "width": 3840
+      },
+      "statistics": {
+        "captureQueueDrops": 0,
+        "concurrentSurfaceWrites": 6,
+        "droppedVideoFrames": 18,
+        "firstVideoHostTime": 6625472287506,
+        "firstVideoOffsetSeconds": -0.000617791,
+        "maxAudioClockErrorSeconds": 6.66666721826914e-10,
+        "maxSnapshotSeconds": 0.010239291,
+        "maxSourceCheckSeconds": 0.006976375,
+        "maxVideoGapSeconds": 0.05354166666666667,
+        "pixelPoolExhaustions": 13,
+        "sourceNotifications": 309,
+        "videoFrames": 282,
+        "writerBackpressureWaits": 0
+      },
+      "files": [
+        "audio.json",
+        "audio.wav",
+        "recording.json",
+        "recording.mov"
+      ],
+      "elapsed": 6.09,
+      "failure": null
+    },
+    {
+      "case": "1440p60",
+      "rc": 0,
+      "state": "completed",
+      "completion": "durationReached",
+      "duration": 3,
+      "frames": 144000,
+      "video": {
+        "codec": "hvc1",
+        "estimatedBitRate": 1200218.6,
+        "height": 1440,
+        "nominalFrameRate": 59.666668,
+        "width": 2560
+      },
+      "statistics": {
+        "captureQueueDrops": 0,
+        "concurrentSurfaceWrites": 1,
+        "droppedVideoFrames": 1,
+        "firstVideoHostTime": 6625618188104,
+        "firstVideoOffsetSeconds": -0.00653775,
+        "maxAudioClockErrorSeconds": 6.66666721826914e-10,
+        "maxSnapshotSeconds": 0.01059175,
+        "maxSourceCheckSeconds": 0.008547041,
+        "maxVideoGapSeconds": 0.02725,
+        "pixelPoolExhaustions": 0,
+        "sourceNotifications": 189,
+        "videoFrames": 179,
+        "writerBackpressureWaits": 0
+      },
+      "files": [
+        "audio.json",
+        "recording.json",
+        "recording.mov"
+      ],
+      "elapsed": 4.092,
+      "failure": null
+    },
+    {
+      "case": "fps1",
+      "rc": 0,
+      "state": "completed",
+      "completion": "durationReached",
+      "duration": 3,
+      "frames": 144000,
+      "video": {
+        "codec": "hvc1",
+        "estimatedBitRate": 179229.33,
+        "height": 360,
+        "nominalFrameRate": 1.3333334,
+        "width": 640
+      },
+      "statistics": {
+        "captureQueueDrops": 0,
+        "concurrentSurfaceWrites": 0,
+        "droppedVideoFrames": 0,
+        "firstVideoHostTime": 6625716561563,
+        "firstVideoOffsetSeconds": -0.007571541,
+        "maxAudioClockErrorSeconds": 6.66666721826914e-10,
+        "maxSnapshotSeconds": 0.011794916,
+        "maxSourceCheckSeconds": 0.002945666,
+        "maxVideoGapSeconds": 1.0032291666666666,
+        "pixelPoolExhaustions": 0,
+        "sourceNotifications": 189,
+        "videoFrames": 4,
+        "writerBackpressureWaits": 0
+      },
+      "files": [
+        "audio.json",
+        "recording.json",
+        "recording.mov"
+      ],
+      "elapsed": 4.06,
+      "failure": null
+    },
+    {
+      "case": "fit-8192",
+      "rc": 0,
+      "state": "completed",
+      "completion": "durationReached",
+      "duration": 2,
+      "frames": 96000,
+      "video": {
+        "codec": "hvc1",
+        "estimatedBitRate": 1333652,
+        "height": 2160,
+        "nominalFrameRate": 30,
+        "width": 3840
+      },
+      "statistics": {
+        "captureQueueDrops": 0,
+        "concurrentSurfaceWrites": 1,
+        "droppedVideoFrames": 0,
+        "firstVideoHostTime": 6625814170978,
+        "firstVideoOffsetSeconds": -0.010973833,
+        "maxAudioClockErrorSeconds": 6.66666721826914e-10,
+        "maxSnapshotSeconds": 0.007561791,
+        "maxSourceCheckSeconds": 0.005321791,
+        "maxVideoGapSeconds": 0.05304166666666667,
+        "pixelPoolExhaustions": 0,
+        "sourceNotifications": 130,
+        "videoFrames": 60,
+        "writerBackpressureWaits": 0
+      },
+      "files": [
+        "audio.json",
+        "recording.json",
+        "recording.mov"
+      ],
+      "elapsed": 3.179,
+      "failure": null
+    },
+    {
+      "case": "one-sample",
+      "rc": 0,
+      "state": "completed",
+      "completion": "durationReached",
+      "duration": 2.0833333333333333e-05,
+      "frames": 1,
+      "video": {
+        "codec": "hvc1",
+        "estimatedBitRate": 4741632000.0,
+        "height": 360,
+        "nominalFrameRate": 48000,
+        "width": 640
+      },
+      "statistics": {
+        "captureQueueDrops": 0,
+        "concurrentSurfaceWrites": 1,
+        "droppedVideoFrames": 0,
+        "firstVideoHostTime": 6625893467691,
+        "firstVideoOffsetSeconds": -0.016069083,
+        "maxAudioClockErrorSeconds": 0,
+        "maxSnapshotSeconds": 0.01074525,
+        "maxSourceCheckSeconds": 0.001008875,
+        "maxVideoGapSeconds": 2.0833333333333333e-05,
+        "pixelPoolExhaustions": 0,
+        "sourceNotifications": 9,
+        "videoFrames": 1,
+        "writerBackpressureWaits": 0
+      },
+      "files": [
+        "audio.json",
+        "audio.wav",
+        "recording.json",
+        "recording.mov"
+      ],
+      "elapsed": 1.249,
+      "failure": null
+    },
+    {
+      "case": "fractional",
+      "rc": 0,
+      "state": "completed",
+      "completion": "durationReached",
+      "duration": 1.001,
+      "frames": 48048,
+      "video": {
+        "codec": "hvc1",
+        "estimatedBitRate": 893810.2,
+        "height": 360,
+        "nominalFrameRate": 30.96903,
+        "width": 640
+      },
+      "statistics": {
+        "captureQueueDrops": 0,
+        "concurrentSurfaceWrites": 2,
+        "droppedVideoFrames": 0,
+        "firstVideoHostTime": 6625931352166,
+        "firstVideoOffsetSeconds": -0.01065825,
+        "maxAudioClockErrorSeconds": 6.66666721826914e-10,
+        "maxSnapshotSeconds": 0.018123125,
+        "maxSourceCheckSeconds": 0.001595541,
+        "maxVideoGapSeconds": 0.051541666666666666,
+        "pixelPoolExhaustions": 0,
+        "sourceNotifications": 70,
+        "videoFrames": 31,
+        "writerBackpressureWaits": 0
+      },
+      "files": [
+        "audio.json",
+        "audio.wav",
+        "recording.json",
+        "recording.mov"
+      ],
+      "elapsed": 2.678,
+      "failure": null
+    },
+    {
+      "case": "immediate",
+      "rc": 0,
+      "state": "completed",
+      "completion": "requestedCompletion",
+      "duration": 0.032,
+      "frames": 1536,
+      "video": {
+        "codec": "hvc1",
+        "estimatedBitRate": 3904750,
+        "height": 360,
+        "nominalFrameRate": 62.5,
+        "width": 640
+      },
+      "statistics": {
+        "captureQueueDrops": 0,
+        "concurrentSurfaceWrites": 3,
+        "droppedVideoFrames": 0,
+        "firstVideoHostTime": 6625995187639,
+        "firstVideoOffsetSeconds": -0.017035541,
+        "maxAudioClockErrorSeconds": 6.666666663157628e-10,
+        "maxSnapshotSeconds": 0.015220041,
+        "maxSourceCheckSeconds": 0.001472333,
+        "maxVideoGapSeconds": 0.027520833333333335,
+        "pixelPoolExhaustions": 0,
+        "sourceNotifications": 15,
+        "videoFrames": 2,
+        "writerBackpressureWaits": 0
+      },
+      "files": [
+        "audio.json",
+        "audio.wav",
+        "recording.json",
+        "recording.mov"
+      ],
+      "elapsed": 1.768,
+      "failure": null
+    },
+    {
+      "case": "duplicate",
+      "rc": 0,
+      "state": "completed",
+      "completion": "requestedCompletion",
+      "duration": 0.010666666666666666,
+      "frames": 512,
+      "video": {
+        "codec": "hvc1",
+        "estimatedBitRate": 9261000,
+        "height": 360,
+        "nominalFrameRate": 93.75,
+        "width": 640
+      },
+      "statistics": {
+        "captureQueueDrops": 0,
+        "concurrentSurfaceWrites": 1,
+        "droppedVideoFrames": 0,
+        "firstVideoHostTime": 6626036990554,
+        "firstVideoOffsetSeconds": -0.012284,
+        "maxAudioClockErrorSeconds": 0,
+        "maxSnapshotSeconds": 0.011735,
+        "maxSourceCheckSeconds": 0.001005625,
+        "maxVideoGapSeconds": 0.010666666666666666,
+        "pixelPoolExhaustions": 0,
+        "sourceNotifications": 14,
+        "videoFrames": 1,
+        "writerBackpressureWaits": 0
+      },
+      "files": [
+        "audio.json",
+        "recording.json",
+        "recording.mov"
+      ],
+      "elapsed": 1.785,
+      "failure": null
+    },
+    {
+      "case": "early-before-ready",
+      "rc": 1,
+      "state": "failed",
+      "completion": null,
+      "duration": null,
+      "frames": null,
+      "video": null,
+      "statistics": null,
+      "files": [
+        "recording.json"
+      ],
+      "elapsed": 0.612,
+      "failure": "录制尚未 ready，不能正常完成"
+    },
+    {
+      "case": "cancel-preparing",
+      "rc": 1,
+      "state": "failed",
+      "completion": null,
+      "duration": null,
+      "frames": null,
+      "video": null,
+      "statistics": null,
+      "files": [
+        "recording.json"
+      ],
+      "elapsed": 0.852,
+      "failure": "Simulator recording 已被中断"
+    },
+    {
+      "case": "cancel-int",
+      "rc": 1,
+      "state": "failed",
+      "completion": null,
+      "duration": null,
+      "frames": 1536,
+      "video": null,
+      "statistics": null,
+      "files": [
+        "audio.json",
+        "audio.wav",
+        "recording.json"
+      ],
+      "elapsed": 1.23,
+      "failure": "Simulator 音频采集已被中断"
+    },
+    {
+      "case": "cancel-term",
+      "rc": 1,
+      "state": "failed",
+      "completion": null,
+      "duration": null,
+      "frames": 512,
+      "video": null,
+      "statistics": null,
+      "files": [
+        "audio.json",
+        "audio.wav",
+        "recording.json"
+      ],
+      "elapsed": 1.427,
+      "failure": "Simulator 音频采集已被中断"
+    },
+    {
+      "case": "fps120",
+      "rc": 1,
+      "state": "failed",
+      "completion": null,
+      "duration": null,
+      "frames": null,
+      "video": null,
+      "statistics": null,
+      "files": [
+        "recording.json"
+      ],
+      "elapsed": 0.92,
+      "failure": "请求帧率 120 FPS 超过 Simulator 原生刷新率 60 Hz"
+    },
+    {
+      "case": "existing-dir",
+      "rc": 1,
+      "preserved": true
+    },
+    {
+      "case": "invalid-0",
+      "rc": 1,
+      "args": [
+        "0"
+      ]
+    },
+    {
+      "case": "invalid-1",
+      "rc": 1,
+      "args": [
+        "nan"
+      ]
+    },
+    {
+      "case": "invalid-2",
+      "rc": 1,
+      "args": [
+        "-1"
+      ]
+    },
+    {
+      "case": "invalid-3",
+      "rc": 1,
+      "args": [
+        "inf"
+      ]
+    },
+    {
+      "case": "invalid-4",
+      "rc": 1,
+      "args": [
+        "2",
+        "--native",
+        "--fps",
+        "30"
+      ]
+    },
+    {
+      "case": "invalid-5",
+      "rc": 1,
+      "args": [
+        "2",
+        "--codec",
+        "vp9"
+      ]
+    },
+    {
+      "case": "invalid-6",
+      "rc": 1,
+      "args": [
+        "2",
+        "--size",
+        "641x360"
+      ]
+    }
+  ],
+  "finalEdgeRetests": {
+    "final-fps1": {
+      "state": "completed",
+      "completionReason": "durationReached",
+      "requestedDurationSeconds": 3,
+      "finalDurationSeconds": 3,
+      "finalRecordingBytes": 936095,
+      "finalVideo": {
+        "codec": "hvc1",
+        "estimatedBitRate": 955933.3,
+        "height": 1080,
+        "nominalFrameRate": 1,
+        "width": 1920
+      },
+      "sourceFramebuffer": {
+        "colorPrimaries": "P3_D65",
+        "height": 2160,
+        "refreshRate": 60,
+        "transferFunction": "IEC_sRGB",
+        "width": 3840
+      },
+      "targetFramesPerSecond": 1,
+      "targetVideoBitRate": 4000000,
+      "statistics": {
+        "captureQueueDrops": 0,
+        "concurrentSurfaceWrites": 0,
+        "droppedVideoFrames": 0,
+        "firstVideoHostTime": 6633722949973,
+        "firstVideoOffsetSeconds": -0.005970041,
+        "maxAudioClockErrorSeconds": 6.66666721826914e-10,
+        "maxSnapshotSeconds": 0.007357916,
+        "maxSourceCheckSeconds": 0.002145166,
+        "maxVideoGapSeconds": 1.0049791666666668,
+        "pixelPoolExhaustions": 0,
+        "sourceNotifications": 187,
+        "videoFrames": 3,
+        "writerBackpressureWaits": 0
+      }
+    },
+    "final-exact": {
+      "state": "completed",
+      "completionReason": "durationReached",
+      "requestedDurationSeconds": 1.001,
+      "finalDurationSeconds": 1.001,
+      "finalRecordingBytes": 304737,
+      "finalVideo": {
+        "codec": "hvc1",
+        "estimatedBitRate": 883932.06,
+        "height": 360,
+        "nominalFrameRate": 29.97003,
+        "width": 640
+      },
+      "sourceFramebuffer": {
+        "colorPrimaries": "P3_D65",
+        "height": 2160,
+        "refreshRate": 60,
+        "transferFunction": "IEC_sRGB",
+        "width": 3840
+      },
+      "targetFramesPerSecond": 30,
+      "targetVideoBitRate": 4000000,
+      "statistics": {
+        "captureQueueDrops": 0,
+        "concurrentSurfaceWrites": 1,
+        "droppedVideoFrames": 1,
+        "firstVideoHostTime": 6633826936314,
+        "firstVideoOffsetSeconds": -0.011639583,
+        "maxAudioClockErrorSeconds": 6.66666721826914e-10,
+        "maxSnapshotSeconds": 0.009950833,
+        "maxSourceCheckSeconds": 0.008293833,
+        "maxVideoGapSeconds": 0.0539375,
+        "pixelPoolExhaustions": 0,
+        "sourceNotifications": 68,
+        "videoFrames": 30,
+        "writerBackpressureWaits": 0
+      }
+    },
+    "final-native-h264": {
+      "state": "completed",
+      "completionReason": "durationReached",
+      "requestedDurationSeconds": 5,
+      "finalDurationSeconds": 5,
+      "finalRecordingBytes": 2010705,
+      "finalVideo": {
+        "codec": "avc1",
+        "estimatedBitRate": 1672739.2,
+        "height": 2160,
+        "nominalFrameRate": 56.4,
+        "width": 3840
+      },
+      "sourceFramebuffer": {
+        "colorPrimaries": "P3_D65",
+        "height": 2160,
+        "refreshRate": 60,
+        "transferFunction": "IEC_sRGB",
+        "width": 3840
+      },
+      "targetFramesPerSecond": 60,
+      "targetVideoBitRate": 32000000,
+      "statistics": {
+        "captureQueueDrops": 0,
+        "concurrentSurfaceWrites": 3,
+        "droppedVideoFrames": 18,
+        "firstVideoHostTime": 6633879032718,
+        "firstVideoOffsetSeconds": -0.002188583,
+        "maxAudioClockErrorSeconds": 6.66666721826914e-10,
+        "maxSnapshotSeconds": 0.009314916,
+        "maxSourceCheckSeconds": 0.005422,
+        "maxVideoGapSeconds": 0.05254166666666667,
+        "pixelPoolExhaustions": 17,
+        "sourceNotifications": 308,
+        "videoFrames": 282,
+        "writerBackpressureWaits": 0
+      }
+    }
+  },
+  "diskFull": {
+    "before": {
+      "exit": 1,
+      "files": {
+        "audio.json": 2207,
+        "audio.wav": 954368,
+        "recording.json": 869,
+        "recording.partial.mov": 1134592
+      },
+      "audio": {
+        "state": "recording",
+        "failure": null,
+        "audioFile": "audio.wav",
+        "frameCount": null
+      },
+      "recording": {
+        "state": "recording",
+        "failure": null,
+        "rawAudioFile": "audio.wav",
+        "partialRecordingFile": "recording.partial.mov",
+        "finalRecordingFile": null
+      }
+    },
+    "after": {
+      "exit": 1,
+      "files": {
+        "audio.json": 2629,
+        "audio.wav": 888832,
+        "recording.json": 1308,
+        "recording.partial.mov": 1060864
+      },
+      "audio": {
+        "state": "failed",
+        "failure": "Simulator 音频采集已被中断",
+        "audioFile": "audio.wav",
+        "frameCount": 228352
+      },
+      "recording": {
+        "state": "failed",
+        "failure": "Error Domain=AVFoundationErrorDomain Code=-11807 \"Disk Full\" UserInfo={NSLocalizedDescription=Disk Full, NSUnderlyingError=0x7c1f11bdb0 {Error Domain=NSPOSIXErrorDomain Code=28 \"No space left on device\"}, NSLocalizedRecoverySuggestion=Make room by deleting existing files and try again., NSLocalizedFailureReason=There is not enough available space to continue the file writing.}",
+        "rawAudioFile": "audio.wav",
+        "partialRecordingFile": "recording.partial.mov",
+        "finalRecordingFile": null
+      }
+    },
+    "audioOnly": {
+      "exit": 1,
+      "files": {
+        "audio.json": 2519,
+        "audio.wav": 890880
+      },
+      "state": "failed",
+      "failure": "写入 WAV：OSStatus -40；音频清理失败：Simulator 音频采集结束失败：写入 WAV：OSStatus -40"
+    }
+  },
+  "rejectedLargerPoolExperiment": {
+    "h264": {
+      "state": "completed",
+      "completionReason": "durationReached",
+      "requestedDurationSeconds": 12,
+      "finalDurationSeconds": 12,
+      "finalRecordingBytes": 6865105,
+      "finalVideo": {
+        "codec": "avc1",
+        "estimatedBitRate": 3033717.2,
+        "height": 2160,
+        "nominalFrameRate": 56.333332,
+        "width": 3840
+      },
+      "sourceFramebuffer": {
+        "colorPrimaries": "P3_D65",
+        "height": 2160,
+        "refreshRate": 60,
+        "transferFunction": "IEC_sRGB",
+        "width": 3840
+      },
+      "targetFramesPerSecond": 60,
+      "targetVideoBitRate": 32000000,
+      "statistics": {
+        "captureQueueDrops": 44,
+        "concurrentSurfaceWrites": 0,
+        "droppedVideoFrames": 44,
+        "firstVideoHostTime": 6638460931984,
+        "firstVideoOffsetSeconds": -0.0113405,
+        "maxAudioClockErrorSeconds": 6.66666721826914e-10,
+        "maxSnapshotSeconds": 0.014399625,
+        "maxSourceCheckSeconds": 0.008959625,
+        "maxVideoGapSeconds": 0.037145833333333336,
+        "pixelPoolExhaustions": 0,
+        "sourceNotifications": 727,
+        "videoFrames": 676,
+        "writerBackpressureWaits": 0
+      }
+    },
+    "hevc": {
+      "state": "completed",
+      "completionReason": "durationReached",
+      "requestedDurationSeconds": 12,
+      "finalDurationSeconds": 12,
+      "finalRecordingBytes": 9236216,
+      "finalVideo": {
+        "codec": "hvc1",
+        "estimatedBitRate": 4613924.5,
+        "height": 2160,
+        "nominalFrameRate": 60,
+        "width": 3840
+      },
+      "sourceFramebuffer": {
+        "colorPrimaries": "P3_D65",
+        "height": 2160,
+        "refreshRate": 60,
+        "transferFunction": "IEC_sRGB",
+        "width": 3840
+      },
+      "targetFramesPerSecond": 60,
+      "targetVideoBitRate": 32000000,
+      "statistics": {
+        "captureQueueDrops": 0,
+        "concurrentSurfaceWrites": 2,
+        "droppedVideoFrames": 0,
+        "firstVideoHostTime": 6638777729630,
+        "firstVideoOffsetSeconds": -0.004519708,
+        "maxAudioClockErrorSeconds": 6.66666721826914e-10,
+        "maxSnapshotSeconds": 0.008173208,
+        "maxSourceCheckSeconds": 0.010107791,
+        "maxVideoGapSeconds": 0.042354166666666665,
+        "pixelPoolExhaustions": 0,
+        "sourceNotifications": 728,
+        "videoFrames": 720,
+        "writerBackpressureWaits": 0
+      }
+    }
+  },
+  "rejectedLargerPoolMemory": {
+    "h264PeakFootprintBytes": 196166496,
+    "hevcPeakFootprintBytes": 77726440
+  },
+  "longVideoDecode": {
+    "frames": 12511,
+    "durationSeconds": 210,
+    "packetPTSAndDTSStrictlyIncreasing": true,
+    "ffmpegNullMuxerRoundedDTSWarnings": true
+  },
+  "tests": {
+    "xctest": 135,
+    "failures": 0,
+    "releaseBuild": "passed",
+    "fixtureBuild": "passed",
+    "invalidArgumentAndSignalMatrix": "22/22"
+  }
+}
