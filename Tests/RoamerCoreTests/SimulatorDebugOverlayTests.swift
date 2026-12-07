@@ -9,6 +9,11 @@ final class SimulatorDebugOverlayTests: XCTestCase {
         NSError *error = nil;
         assert(!RoamerSetOption(service, @"late", RoamerEntityAxis, YES, &error));
         error = nil;
+        // Only the previous request replies during this invocation.
+        assert(!RoamerSetOption(service, @"late", RoamerEntityAxis, NO, &error));
+        assert([error.domain isEqualToString:@"RoamerDebugOverlay"] && error.code == 1);
+        assert([(RSSDebugService *)service axis]);
+        error = nil;
         assert(RoamerSetOption(service, @"late", RoamerEntityAxis, NO, &error));
         assert(![(RSSDebugService *)service axis]);
         """#)
@@ -74,6 +79,7 @@ final class SimulatorDebugOverlayTests: XCTestCase {
     @interface RSSDebugService : NSObject
     @property BOOL axis;
     @property BOOL bounds;
+    @property (copy) void (^lateCompletion)(NSError *);
     @end
     static RSSDebugService *lastService;
     @implementation RSSDebugService
@@ -89,12 +95,19 @@ final class SimulatorDebugOverlayTests: XCTestCase {
     - (void)setEntityDebugOption:(uint64_t)option enabled:(BOOL)enabled
         forBundleID:(NSString *)bundle orSceneID:(id)scene completion:(void (^)(NSError *))completion {
         if ([bundle isEqualToString:@"late"]) {
-            if (enabled) self.axis = YES;
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (enabled ? 150 : 80) * NSEC_PER_MSEC),
-                dispatch_get_global_queue(0, 0), ^{
-                    if (!enabled) self.axis = NO;
-                    completion(nil);
-                });
+            if (enabled) {
+                self.axis = YES;
+                self.lateCompletion = completion;
+                return;
+            }
+            if (self.lateCompletion) {
+                void (^previous)(NSError *) = self.lateCompletion;
+                self.lateCompletion = nil;
+                previous(nil);
+                return;
+            }
+            self.axis = NO;
+            completion(nil);
             return;
         }
         if (option == 4) self.axis = enabled;
