@@ -51,7 +51,11 @@ swift build -c release
 .build/release/roamer --help
 ```
 
-以下示例假设 `.build/release/roamer` 已经可以通过 `roamer` 调用。
+以下示例以仓库当前构建为准，假设对应程序可通过 `roamer` 调用。
+已安装的发行版本可能不同；使用新选项前先查看该程序的 `roamer --help`。
+
+AI 辅助 visionOS 调试与验收可将轻量的 [Roamer Skill](skills/roamer/)
+安装到 Agent 的 Skills 目录。它直接从已安装的 CLI 发现能力，不另行维护命令手册。
 
 ## 快速开始
 
@@ -88,29 +92,23 @@ roamer scene <bundle-id> /tmp/roamer-scene
 roamer record 10 /tmp/roamer-recording
 ```
 
-由 Simulator 原生帧通知触发 framebuffer 采集，先缩放再硬件编码，实时将视频与 Simulator-only PCM
-写入同一个 MOV，不生成中间视频，也不二次编码。默认目标为最大 1080p、30 fps、HEVC。
-如需原始像素尺寸、显示刷新率或保留诊断 WAV，可用以下选项；自定义帧率不得超过显示刷新率：
+通过 Simulator 原生帧通知和硬件编码，将视频及 Simulator-only 音频实时写入一个同步 MOV。
+画质参数、录制产物与正常提前结束的用法见 `roamer record --help`。
+
+## 发现命令
+
+使用实际执行版本自带的帮助查看当前能力、语法、示例、输出契约与副作用：
 
 ```bash
-roamer record 10 /tmp/roamer-native --native --keep-raw
-roamer record 10 /tmp/roamer-review --size 1280x720 --fps 24 --bitrate 2000000
+roamer --help
+roamer observe --help
+roamer audio --help
+roamer audio capture --help
+roamer help record
 ```
 
-可将录制作为后台命令，在 `recording.json` 进入 `recording` 状态后，
-对该 Roamer 进程发送 SIGUSR1 正常提前结束；SIGINT/SIGTERM 表示取消。
-更多选项见 `roamer record --help`。
-
-完整命令语法以 `roamer --help` 为准。
-
-## Roamer 能控制什么
-
-- **App 生命周期：** `status`, `launch`, `wait`, `terminate`, `reboot`
-- **空间输入：** `gaze`, `click`, `long-press`, `double-click`, `drag`, `magnify`, `rotate`
-- **系统控制：** `home`, `pose`, `crown`, `indicator`
-- **键盘：** `key`, `type`
-- **检查与调试：** `screenshot`, `observe`, `press`, `scene`, `observe --debug`
-- **采集与录制：** `audio status`, `audio capture`, `record`
+查看帮助和版本无需启动 Simulator。以已安装版本声明的帮助入口为准；
+较早发行版可能只有根级帮助。
 
 ## 使用指南
 
@@ -120,7 +118,7 @@ roamer record 10 /tmp/roamer-review --size 1280x720 --fps 24 --bitrate 2000000
   [原生调试覆盖层](docs/features/debug-overlay.md)及[Scene 捕获](docs/features/scene-capture.md)
 - [音频采集与音画录制](docs/features/audio-feedback.md)
 
-[文档总索引](docs/README.md)另外提供架构、开发环境、测试、发布与私有接口边界。完整命令语法以 `roamer --help` 为准。
+[文档总索引](docs/README.md)另外提供架构、开发环境、测试、发布与私有接口边界。命令用法以实际执行版本的根级及子命令帮助为准。
 
 ## 坐标规则
 
@@ -146,7 +144,7 @@ head pose、窗口布局或场景发生变化后，应重新截图再取点。
 
 ## 开发
 
-开发者文档使用中文。从 [AGENTS.md](AGENTS.md) 与 [docs 索引](docs/README.md)开始；
+开发者文档以英文为主。从 [AGENTS.md](AGENTS.md) 与 [docs 索引](docs/README.md) 开始；
 唯一的测试完成标准在 [testing.md](docs/testing.md)，负责单元、真实 Simulator、
 Fixture 和宿主安全验收。
 

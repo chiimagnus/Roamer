@@ -1,55 +1,78 @@
-# Roamer 文档
+# Roamer documentation
 
-这里说明 Roamer 当前已实现的行为及维护约束。
-**产品目前仅控制 Apple Vision Pro Simulator，不控制实体 Apple Vision Pro**；
-Mac Virtual Display／AirPlay 连接不等于 Simulator 控制通道。
-用户从 [中文 README](../README.zh-CN.md) 开始；开发者先读 [AGENTS.md](../AGENTS.md)。
+These guides describe current behavior and maintenance requirements.
+**Roamer controls Apple Vision Pro Simulator only, not a physical Vision Pro.**
+Mac Virtual Display and AirPlay are not Simulator control channels.
+Users start with the [README](../README.md); contributors start with
+[AGENTS.md](../AGENTS.md). English is the primary documentation language.
+The [Simplified Chinese README](../README.zh-CN.md) is a localized user entry point.
 
-文档与源码冲突时先查 CLI、平台边界及可复现测试。每页只有一个详细归属；
-功能变更须在同一任务中更新相关页面。以下“何时更新”也是维护者的修改触发条件。
+If documentation conflicts with implementation, check the CLI, platform
+contracts, and reproducible tests. Each detailed contract has one owner;
+update the relevant page when changing behavior. The "Update when" column
+identifies the maintenance trigger.
 
-## 核心文档
+## Core guides
 
-| 文档 | 唯一职责 | 何时更新 |
+| Document | Owns | Update when |
 | --- | --- | --- |
-| [architecture.md](architecture.md) | CLI、Simulator、Runtime、输入、持久状态及副作用所有权 | 入口、分层、进程或状态归属改变 |
-| [standards.md](standards.md) | Swift、参数、并发、错误与简化约定 | 编码约定或平台基线改变 |
-| [testing.md](testing.md) | **唯一完成标准**、测试层次、最大可行覆盖、隔离与真实验收 | 入口、覆盖维度、Fixture 或验收要求改变 |
-| [development.md](development.md) | 工具链、本地构建、运行、调试与 Fixture 准备 | 依赖、构建方式或本地运行条件改变 |
-| [release.md](release.md) | CI、版本、架构产物、GitHub Release 与 Homebrew | workflow、包格式或分发方式改变 |
-| [private-apis.md](private-apis.md) | Xcode／Simulator 私有接口的跨功能信任与恢复边界 | 私有 ABI、runtime 检查或所有权改变 |
+| [Architecture](architecture.md) | CLI, Simulator, runtime, input, persistent state, and side-effect ownership | Entry points, layering, processes, or state ownership change |
+| [Standards](standards.md) | Swift, arguments, concurrency, errors, and engineering conventions | Coding conventions or platform baseline changes |
+| [Testing](testing.md) | **Single definition of done**, test layers, maximum feasible coverage, isolation, and real acceptance | Test entry points, coverage, Fixture, or acceptance criteria change |
+| [Development](development.md) | Toolchain, local builds, debugging, and Fixture setup | Dependencies, build process, or local requirements change |
+| [Release](release.md) | CI, versions, architecture, GitHub Releases, and Homebrew | Workflows, package format, or distribution change |
+| [Private APIs](private-apis.md) | Shared trust and recovery boundaries for private Xcode/Simulator interfaces | Private ABI, runtime checks, or ownership change |
 
-## 功能文档
+## Feature guides
 
-功能页在简短用途说明之后，以 `## Invariants` 作为第一个二级标题；之后写实际机制、失败／恢复与验证，
-而不是复制 `CLI.help`。
+Each feature guide starts with a brief description followed by `## Invariants`
+as its first second-level heading. Describe mechanisms, failure and recovery,
+and verification rather than duplicating the executable's versioned help.
+The [CLI design standard](standards.md#cli-help-and-versioned-contracts)
+defines command discovery and the boundary between help, guides, and Skill.
 
-| 文档 | 负责的用户能力 | 何时更新 |
+| Document | User capability | Update when |
 | --- | --- | --- |
-| [simulator-control.md](features/simulator-control.md) | 选择 Simulator、启动／结束 App、重启和截图 | 设备、PID、boot 或显示语义改变 |
-| [spatial-input.md](features/spatial-input.md) | gaze、手势、head pose、Crown 与 gaze indicator | 投影、输入轨迹或平台消息改变 |
-| [keyboard-input.md](features/keyboard-input.md) | key／type、修饰键、输入模式与释放 | 键码、字符范围或焦点语义改变 |
-| [accessibility.md](features/accessibility.md) | observe／wait／press 与 AX 数据、deadline | AX 读取、实例身份或输出结构改变 |
-| [debug-overlay.md](features/debug-overlay.md) | observe --debug 渲染同步和覆盖层恢复 | overlay、helper、同步或恢复改变 |
-| [scene-capture.md](features/scene-capture.md) | scene 捕获、实体数据与几何图 | LLDB、数据解释、清理或文件输出改变 |
-| [audio-feedback.md](features/audio-feedback.md) | audio status／capture、record 和时间同步 | 音频源、路由、录制或输出状态改变 |
+| [Simulator control](features/simulator-control.md) | Select a Simulator, launch or terminate Apps, reboot, take screenshots | Device, PID, boot, or display semantics change |
+| [Spatial input](features/spatial-input.md) | Gaze, gestures, head pose, Crown, gaze indicator | Projection, trajectories, or platform messages change |
+| [Keyboard input](features/keyboard-input.md) | Key/type, modifiers, input mode, release | Key codes, characters, or focus semantics change |
+| [Accessibility](features/accessibility.md) | Observe/wait/press, AX data, deadline | AX reading, instance identity, or output structure changes |
+| [Debug overlay](features/debug-overlay.md) | Native render synchronization and restoration for observe --debug | Overlay, helper, synchronization, or restoration changes |
+| [Scene capture](features/scene-capture.md) | Scene capture, entities, geometry views | LLDB, data interpretation, cleanup, or outputs change |
+| [Audio and recording](features/audio-feedback.md) | Audio status/capture, recording, time synchronization | Audio source, route, recording, or output state changes |
 
-## 测试与贡献入口
+## Testing and contributing
 
-[Simulator Fixture](../Tests/SimulatorFixture/README.md) 只说明真实测试 App 与独立 oracle 的使用，**测试完成标准由 [testing.md](testing.md) 唯一维护**。
+The [Simulator Fixture](../Tests/SimulatorFixture/README.md) guide explains
+the independent test App and oracle. [Testing](testing.md) is the sole owner
+of acceptance requirements.
 
-[CONTRIBUTING](../CONTRIBUTING.md) 负责贡献流程，[SECURITY](../SECURITY.md) 负责漏洞报告和信任边界，[NOTICE](../NOTICE.md) 负责来源与许可证说明，Issue／PR 模板收集复现及验证证据。根 [AGENTS.md](../AGENTS.md) 是仓库唯一的 AI 开发规则入口。
+[Contributing](../CONTRIBUTING.md) describes the contribution process,
+[Security](../SECURITY.md) owns vulnerability reporting and trust boundaries,
+and [Notice](../NOTICE.md) records attribution and licenses. Issue and PR
+templates collect reproduction and verification evidence. Root
+[AGENTS.md](../AGENTS.md) is the single AI development entry point.
+The [Roamer Skill](../skills/roamer/SKILL.md) guides agents using the CLI,
+not agents maintaining Roamer itself.
 
-## 文档维护
+## Maintaining documentation
 
-1. 从 `Sources/RoamerCLI/CLI.swift`、`Package.swift`、测试、workflow 和真实运行结果查证当前事实；
-   CodeGraph 用于定位调用关系。
-2. 先确定受影响的功能和横向 owner，同一事实只详细写一次；新能力不得只藏在一段长文中而没有索引入口。
-3. 功能页维护不变量和失败语义；通用完成标准只改 testing；贡献和 PR 只链接并收集证据，
-   不另写一套规则。
-4. 当前进度与停止决定留在既有 `.github/features/<slug>/`；`idea.md` 管需求，`todo.toml` 管任务状态，
-   `plan-pX.md` 管实施路径，历史审计保持当时语境。不从旧计划推断今天已经支持某功能。
-5. 新增、移动、合并或删除页面时同时改索引及现行引用，核对路径大小写和标题锚点。
-   旧实现被正式替代时同步删除双轨说明，不能保留失效的开发指令。
-6. 把“代码已实现”“自动测试已过”“真实 Simulator 已验收”“已发布”分别报告。
-   文档整理不会自动取得操作 Simulator、实体设备或发布的授权。
+1. Verify current facts using `Sources/RoamerCLI/CLI.swift`, `Package.swift`,
+   tests, workflows, and actual execution. Use CodeGraph to locate call chains.
+2. Identify the affected feature and shared contract owners first. Maintain
+   each detailed fact in one place; index new capabilities so readers can
+   find them.
+3. Feature guides own invariants and failure semantics. Testing owns shared
+   acceptance criteria. Contributions and PRs link those criteria and collect
+   evidence rather than redefining them.
+4. Current progress and stop decisions belong to the existing
+   `.github/features/<slug>/`: `idea.md` for requirements, `todo.toml` for
+   status, and `plan-pX.md` for implementation. Preserve historical audits
+   and research in their original context, including their original language.
+   Do not infer today's support from an old plan.
+5. When adding, moving, merging, or removing pages, update indexes and live
+   references. Check path case and heading anchors. Remove obsolete instructions
+   when the old implementation is replaced.
+6. Report implementation, automated tests, real Simulator acceptance, and
+   release status separately. Documentation work does not grant permission
+   to operate a Simulator, physical device, or release workflow.

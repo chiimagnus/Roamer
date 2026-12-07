@@ -1,20 +1,20 @@
 ## What changed
 
-<!-- 简要说明改了什么、为什么，以及用户能看到的变化。修复问题时说明复现条件、预期行为和已证实的根因；细节链接已有文档。 -->
+<!-- Briefly explain what changed, why, and the user-visible result. For fixes, describe reproduction, expected behavior, and the verified root cause; link existing documentation for details. -->
 
 ## Tests
 
 <!--
-按 docs/testing.md 尽可能覆盖全部适用环境、条件、异常、极端情况及可行组合。
-简要写明实际测试命令、环境、完整退出状态和最终效果；必要时链接夹具、修复前后对照及详细证据。
-逐项说明未验证的适用场景、原因、影响、替代证据、补验与是否阻塞合并；CI 通过不等于完整验收。
+Follow docs/testing.md and cover all applicable environments, conditions, failures, extremes, and feasible combinations.
+Report actual commands, environment, exit status, and observed results; link fixtures, before/after comparisons, or detailed evidence when useful.
+List applicable unverified scenarios individually, with the reason, impact, alternative evidence, follow-up verification, and whether they block merging. Passing CI is not complete acceptance.
 -->
 
 <!--
-只有相关时才添加下面的小节；无关内容直接省略，不填“无”或占位符。
-- Related issue：完成并验收写 Closes #编号；部分交付写 Refs #编号。
-- Performance：同等条件下前后实测；涉及内存时写空闲、峰值、关闭后稳定值及泄漏检查。
-- Demo：提供同条件前后对照；静态视觉变化用截图，连续动作或音画同步用必要的录屏。未录制如实说明，不上传敏感内容。
-- Risks：说明实际影响的取舍、兼容变化或使用限制。
-- Unresolved issues：说明已知缺陷、用户影响、跟踪 Issue 及是否阻塞合并；不把缺陷写成取舍。
+Add the following sections only when relevant; omit irrelevant ones instead of filling in placeholders.
+- Related issue: use Closes #number for completed and verified work; Refs #number for partial delivery.
+- Performance: compare measurements under equivalent conditions. For memory, include idle, peak, settled usage after closing, and leak checks.
+- Demo: compare equivalent conditions. Use screenshots for static visual changes and necessary recordings for continuous motion or A/V synchronization. State when no recording was made; do not upload sensitive content.
+- Risks: explain material trade-offs, compatibility changes, or limitations.
+- Unresolved issues: describe known defects, user impact, tracking issues, and whether they block merging; do not present defects as trade-offs.
 -->

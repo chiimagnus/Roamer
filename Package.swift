@@ -25,7 +25,7 @@ let package = Package(
         ),
         .testTarget(
             name: "RoamerCoreTests",
-            dependencies: ["RoamerCore"]
+            dependencies: ["RoamerCore", "RoamerCLI"]
         )
     ]
 )

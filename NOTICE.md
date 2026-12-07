@@ -1,15 +1,35 @@
-# 来源与第三方声明
+# Notice and attribution
 
-Roamer 使用 [GNU Affero General Public License v3.0](LICENSE)。此页说明文档参考与依赖边界，不取代 LICENSE 或构成完整的第三方许可证审计。新增依赖、源码来源、复制材料或文档体系变更时更新。
+Roamer is licensed under the [GNU Affero General Public License v3.0](LICENSE).
+This page records documentation references and dependency boundaries. It does
+not replace the LICENSE or constitute a comprehensive third-party license audit.
+Update it when introducing dependencies, source material, copied assets, or
+changes to the documentation structure.
 
-## 文档体系来源
+## Documentation references
 
-文档职责与维护方式参考 Bailey 的 [开发规则](https://github.com/chiimagnus/Bailey/blob/main/AGENTS.md) 和 [文档索引](https://github.com/chiimagnus/Bailey/blob/main/docs/README.md)，其组织模式源于 [Tinycast 固定修订](https://github.com/abue-ammar/tinycast/tree/808f2d8792474fac3608217c6e14708e947182fd/docs)。
+The documentation responsibilities and maintenance approach draw on Bailey's
+[development guidelines](https://github.com/chiimagnus/Bailey/blob/main/AGENTS.md)
+and [documentation index](https://github.com/chiimagnus/Bailey/blob/main/docs/README.md).
+That organization is based on a
+[pinned revision of Tinycast](https://github.com/abue-ammar/tinycast/tree/808f2d8792474fac3608217c6e14708e947182fd/docs).
 
-本项目采用短规则入口、核心文档职责、功能页 `Invariants`、单一测试完成标准、贡献流程与 PR 证据衔接。正文根据 Roamer 的当前 SwiftPM、私有 Simulator Runtime、独立 Fixture 与真实输出重新撰写，不沿用 Bailey 的 App 身份、MVVM、签名、SSH 或 Tinycast 的产品行为和许可证。
+Roamer adopts a concise development entry point, focused core documents,
+feature-page invariants, one testing standard, and a contribution workflow
+linked to PR evidence. The content is written for Roamer's SwiftPM project,
+private Simulator runtime, independent Fixture, and actual outputs. It does
+not inherit Bailey's app identity, MVVM, signing, or SSH conventions, nor
+Tinycast's product behavior or license.
 
-## 项目与运行时
+## Project and runtime
 
-[Package.swift](Package.swift) 当前仅声明本仓库 Swift／C target，没有第三方 SwiftPM 包依赖。Roamer 运行依赖 Apple Xcode、CoreSimulator、SimulatorKit、RealitySimulation 等系统和开发工具提供的框架／接口；**使用私有接口不代表获得 Apple 官方支持或背书**。
+[Package.swift](Package.swift) currently declares only this repository's Swift
+and C targets, with no third-party SwiftPM package dependencies. Roamer uses
+frameworks and interfaces supplied by Apple Xcode and the operating system,
+including CoreSimulator, SimulatorKit, and RealitySimulation. **Using private
+interfaces does not imply Apple support or endorsement.**
 
-原生调用、自动化或 Fixture 证据可能涉及 Apple 私有格式及系统内部符号。未来新增上游源码、资产或生成资源时保留原始版权、许可证与来源；不要用文档重写覆盖第三方原文。
+Native calls, automation, and Fixture evidence may involve Apple's private
+formats and internal symbols. Preserve original copyright, licenses, and
+attribution when adding upstream source, assets, or generated resources.
+Do not overwrite third-party license text while editing documentation.

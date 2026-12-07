@@ -1,0 +1,149 @@
+import Foundation
+import XCTest
+@testable import RoamerCore
+
+/// Exercise the executable, not just its help formatter. No Simulator or usable
+/// Xcode installation should be necessary to discover a command.
+final class CLIHelpTests: XCTestCase {
+    private let commandPaths: [[String]] = [
+        ["status"], ["audio"], ["audio", "status"], ["audio", "capture"],
+        ["record"], ["screenshot"], ["observe"], ["press"], ["scene"],
+        ["launch"], ["wait"], ["terminate"], ["reboot"], ["home"], ["pose"],
+        ["crown"], ["indicator"], ["key"], ["type"], ["gaze"], ["click"],
+        ["long-press"], ["double-click"], ["magnify"], ["rotate"], ["drag"],
+    ]
+
+    private func invoke(_ arguments: [String]) throws -> ProcessResult {
+        let binary = Bundle(for: Self.self).bundleURL
+            .deletingLastPathComponent().appendingPathComponent("roamer")
+        return try ProcessRunner.run(
+            "/usr/bin/env",
+            ["DEVELOPER_DIR=/nonexistent-roamer-test-xcode", binary.path] + arguments,
+            deadline: .now() + .seconds(10)
+        )
+    }
+
+    private func assertFailure(
+        _ arguments: [String],
+        contains expected: String,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        XCTAssertThrowsError(try invoke(arguments), arguments.joined(separator: " "),
+                             file: file, line: line) { error in
+            guard case let RoamerError.commandFailed(_, status, stderr) = error else {
+                return XCTFail("Expected CLI failure, got \(error)", file: file, line: line)
+            }
+            XCTAssertEqual(status, 1, file: file, line: line)
+            XCTAssertTrue(stderr.contains(expected), stderr, file: file, line: line)
+            XCTAssertFalse(stderr.contains("xcrun:"), stderr, file: file, line: line)
+        }
+    }
+
+    func testRootHelpAndAliases() throws {
+        let root = try invoke(["--help"])
+        XCTAssertTrue(root.stderr.isEmpty)
+        XCTAssertTrue(root.stdout.contains("Commands:"))
+        XCTAssertTrue(root.stdout.contains("Options:"))
+        XCTAssertTrue(root.stdout.contains("roamer <command> --help"))
+        for alias in [[], ["-h"], ["help"]] {
+            let result = try invoke(alias)
+            XCTAssertEqual(result.stdout, root.stdout)
+            XCTAssertTrue(result.stderr.isEmpty)
+        }
+        for path in commandPaths where path.count == 1 {
+            XCTAssertTrue(root.stdout.split(separator: "\n").contains { line in
+                line.split(whereSeparator: \.isWhitespace).first == path[0][...]
+            }, "Missing command: \(path)")
+        }
+    }
+
+    func testEveryCommandHasOfflineHelp() throws {
+        for path in commandPaths {
+            let canonical = try invoke(path + ["--help"])
+            XCTAssertTrue(canonical.stderr.isEmpty, "\(path)")
+            XCTAssertTrue(canonical.stdout.contains("Usage: roamer " + path.joined(separator: " ")), "\(path)")
+            XCTAssertTrue(canonical.stdout.contains("-h, --help"), "\(path)")
+            for alias in [path + ["-h"], ["help"] + path] {
+                let result = try invoke(alias)
+                XCTAssertEqual(result.stdout, canonical.stdout, "\(alias)")
+                XCTAssertTrue(result.stderr.isEmpty, "\(alias)")
+            }
+        }
+        let group = try invoke(["audio", "--help"]).stdout
+        for leaf in ["status", "capture"] {
+            XCTAssertTrue(group.split(separator: "\n").contains { line in
+                line.split(whereSeparator: \.isWhitespace).first == leaf[...]
+            })
+            XCTAssertEqual(try invoke(["audio", "help", leaf]).stdout,
+                           try invoke(["audio", leaf, "--help"]).stdout)
+        }
+        XCTAssertEqual(try invoke(["audio", "help"]).stdout, group)
+    }
+
+    func testMalformedHelpRequestsDoNotExecuteCommands() {
+        for (arguments, expected) in [
+            (["--help", "status"], "Usage: roamer --help"),
+            (["-h", "extra"], "Usage: roamer --help"),
+            (["help", "--help"], "Unknown command"),
+            (["help", "unknown"], "Unknown command"),
+            (["unknown", "--help"], "Unknown command"),
+            (["help", "status", "extra"], "Unknown help path"),
+            (["help", "audio", "unknown"], "Unknown help path"),
+            (["help", "audio status"], "Unknown command"),
+            (["help", "audio", "capture", "--help"], "Unknown help path"),
+            (["audio", "unknown", "--help"], "Usage: roamer audio"),
+            (["audio", "help", "unknown"], "Unknown help path"),
+            (["audio", "--help", "status"], "Help must follow"),
+            (["status", "--help", "extra"], "Help must follow"),
+            (["screenshot", "--help", "--help"], "Help must follow"),
+            (["launch", "com.example.app", "--help"], "Help must follow"),
+            (["record", "10", "/tmp/unused-roamer-test-output", "--help"], "Help must follow"),
+            (["audio", "capture", "--help", "extra"], "Help must follow"),
+            (["--version", "--help"], "does not accept extra arguments"),
+        ] {
+            assertFailure(arguments, contains: expected)
+        }
+    }
+
+    func testUsageErrorsReuseCommandSyntax() throws {
+        let noArguments = [["status"], ["audio", "status"], ["screenshot"], ["reboot"], ["home"]]
+        for path in commandPaths {
+            let help = try invoke(path + ["--help"]).stdout
+            let usage = try XCTUnwrap(help.split(separator: "\n").first {
+                $0.hasPrefix("Usage: roamer ")
+            })
+            let invalid = noArguments.contains(path)
+                ? path + (path == ["screenshot"] ? ["one", "two"] : ["extra"])
+                : path
+            assertFailure(invalid, contains: String(usage))
+        }
+    }
+
+    func testHelpDescribesConsumerContracts() throws {
+        let record = try invoke(["record", "--help"]).stdout
+        for term in ["--size", "--fps", "--codec", "--bitrate", "--native", "--keep-raw",
+                     "recordingProcessPID", "SIGUSR1", "SIGINT", "SIGTERM", "finalizing",
+                     "completed", "finalRecordingFile", "audio.json", "Examples:"] {
+            XCTAssertTrue(record.contains(term), "record: missing \(term)")
+        }
+        for (path, terms) in [
+            (["observe"], ["observation.json", "nativeFrame", "supportedActions", "errorCode", "failed", "unavailable"]),
+            (["scene"], ["scene.json", "debuggerDetached", "localModelBounds"]),
+            (["audio", "capture"], ["audio.wav", "audio.json", "source", "completed"]),
+            (["click"], ["screenshot", "--hand", "right"]),
+            (["wait"], ["30", "0.1", "300"]),
+        ] {
+            let help = try invoke(path + ["--help"]).stdout
+            for term in terms {
+                XCTAssertTrue(help.contains(term), "\(path): missing \(term)")
+            }
+        }
+    }
+
+    func testVersionRemainsAvailable() throws {
+        let version = try invoke(["--version"])
+        XCTAssertTrue(version.stdout.hasPrefix("roamer "))
+        XCTAssertTrue(version.stderr.isEmpty)
+    }
+}
