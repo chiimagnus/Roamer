@@ -54,7 +54,8 @@ swift build -c release
 以下示例以仓库当前构建为准，假设对应程序可通过 `roamer` 调用。
 已安装的发行版本可能不同；使用新选项前先查看该程序的 `roamer --help`。
 
-AI 辅助 visionOS 调试与验收请使用 [Roamer Skill](skills/roamer/SKILL.md)。
+AI 辅助 visionOS 调试与验收请将完整的 [Roamer Skill](skills/roamer/)
+（包含 references）安装到 Agent 的 Skills 目录。
 
 ## 快速开始
 

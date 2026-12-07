@@ -58,7 +58,8 @@ The examples below describe this repository's current build and assume
 that executable is available as `roamer`. Installed releases can differ;
 check the selected binary's `roamer --help` before using newer options.
 
-For AI-assisted visionOS testing, use the [Roamer Skill](skills/roamer/SKILL.md).
+For AI-assisted visionOS testing, install the complete [Roamer Skill](skills/roamer/)
+(including its references) in your agent's skills directory.
 
 ## Quick start
 
