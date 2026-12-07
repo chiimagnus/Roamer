@@ -11,6 +11,7 @@ final class SimulatorFramebufferSnapshot {
     struct Frame {
         let pixels: CVPixelBuffer
         let hostTime: UInt64
+        let seed: UInt32
     }
 
     let width: Int
@@ -110,7 +111,7 @@ final class SimulatorFramebufferSnapshot {
         defer { IOSurfaceUnlock(surface, .readOnly, nil) }
         let hostTime = AudioGetCurrentHostTime()
         if seed == lastSeed, let lastPixels {
-            return Frame(pixels: lastPixels, hostTime: hostTime)
+            return Frame(pixels: lastPixels, hostTime: hostTime, seed: seed)
         }
         var destination: CVPixelBuffer?
         let status = CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(
@@ -132,7 +133,16 @@ final class SimulatorFramebufferSnapshot {
         let pixels = destination
         lastSeed = seed
         lastPixels = pixels
-        return Frame(pixels: pixels, hostTime: hostTime)
+        return Frame(pixels: pixels, hostTime: hostTime, seed: seed)
+    }
+
+    // The displayed frame may remain valid across a delayed first audio callback.
+    // Compare the actual surface generation; elapsed time alone cannot prove a change.
+    func isUnchanged(_ frame: Frame) throws -> Bool {
+        var seed: UInt32 = 0
+        try Self.check(IOSurfaceLock(surface, .readOnly, &seed), "校验首帧 framebuffer")
+        defer { IOSurfaceUnlock(surface, .readOnly, nil) }
+        return seed == frame.seed
     }
 
     private static func check(_ status: OSStatus, _ operation: String) throws {

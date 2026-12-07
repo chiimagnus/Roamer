@@ -347,8 +347,13 @@ final class SimulatorLiveMovie: @unchecked Sendable {
         let first = preceding ?? preRoll.first
         guard let first else { throw RoamerError.message("音频开始时没有实际 Simulator 预滚动帧") }
         let offset = Self.offset(first.hostTime, from: origin)
-        guard abs(offset) <= max(2 / snapshot.sourceRefreshRate, 1 / Double(snapshot.framesPerSecond)),
-              offset < duration else {
+        let tolerance = max(2 / snapshot.sourceRefreshRate, 1 / Double(snapshot.framesPerSecond))
+        var valid = abs(offset) <= tolerance
+        if !valid, offset < 0 {
+            try checkSource()
+            valid = try snapshot.isUnchanged(first)
+        }
+        guard valid, offset < duration else {
             throw RoamerError.message("Simulator 首帧与音频原点不重合：\(offset)s")
         }
         let time = CMTime(seconds: max(0, offset), preferredTimescale: sampleRate)

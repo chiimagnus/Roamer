@@ -279,6 +279,8 @@ final class SimulatorRecordingTests: XCTestCase {
         let movie = try makeMovie(source: source, directory: directory, requested: 5.5)
         defer { movie.cancel() }
         try movie.prepareAudio(stream)
+        // Model a delayed first HAL callback while the displayed surface stays unchanged.
+        try await Task.sleep(for: .milliseconds(250))
         let origin = AudioGetCurrentHostTime()
         let start = ContinuousClock.now
         let frames = 264_000
@@ -294,6 +296,23 @@ final class SimulatorRecordingTests: XCTestCase {
         _ = try await SimulatorRecordedMedia.validate(
             output, duration: CMTime(value: Int64(frames), timescale: 48_000), targetFramesPerSecond: 15
         )
+    }
+
+    func testStaleChangedFramebufferWithoutNotificationIsRejected() async throws {
+        let directory = try temporaryMediaDirectory()
+        let source = try makeSurface(width: 160, height: 90)
+        try paint(source, value: 24)
+        let movie = try makeMovie(source: source, directory: directory)
+        defer { movie.cancel() }
+        try movie.prepareAudio(stream)
+        try await Task.sleep(for: .milliseconds(250))
+        try paint(source, value: 220)
+        let origin = AudioGetCurrentHostTime()
+        try feed(movie, startingFrame: 0, frames: 480, origin: origin)
+        movie.endAudio()
+        XCTAssertThrowsError(try movie.waitReady()) {
+            XCTAssertTrue(String(describing: $0).contains("首帧与音频原点不重合"))
+        }
     }
 
     func testNoncontiguousAudioFrameCountIsRejected() throws {
