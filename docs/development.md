@@ -38,12 +38,16 @@ swift test
 swift build -c release
 .build/release/roamer --version
 .build/release/roamer --help
+.build/release/roamer observe --help
+.build/release/roamer audio capture --help
 ```
 
-SwiftPM produces `.build/release/roamer`. The actual command syntax is defined by
-[`CLI.help`](../Sources/RoamerCLI/CLI.swift). With no booted Simulator, version,
-help, builds, and pure logic tests still work; device-dependent commands must
-fail explicitly. Do not seize foreground UI to verify them.
+SwiftPM produces `.build/release/roamer`. The executable's help is the
+command reference, maintained in
+[`CLICommand.swift`](../Sources/RoamerCLI/CLICommand.swift).
+All help paths and version work even without a usable Xcode installation.
+With no booted Simulator, device-dependent commands fail explicitly.
+Do not seize foreground UI to verify them.
 
 See the [README](../README.md#install) for Homebrew installation.
 Do not introduce a Makefile, second CLI backend, or App packaging project for it.

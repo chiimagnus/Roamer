@@ -58,8 +58,10 @@ The examples below describe this repository's current build and assume
 that executable is available as `roamer`. Installed releases can differ;
 check the selected binary's `roamer --help` before using newer options.
 
-For AI-assisted visionOS testing, install the complete [Roamer Skill](skills/roamer/)
-(including its references) in your agent's skills directory.
+For AI-assisted visionOS testing, install the lightweight
+[Roamer Skill](skills/roamer/) in your agent's skills directory.
+It discovers capabilities from the installed CLI rather than carrying a
+separate command manual.
 
 ## Quick start
 
@@ -96,30 +98,25 @@ Record ten seconds of Simulator video and audio:
 roamer record 10 /tmp/roamer-recording
 ```
 
-Roamer follows native Simulator frame notifications, scales before hardware encoding,
-and writes video and Simulator-only PCM into one MOV in real time. No intermediate
-video or second encoding pass. The default targets 1920×1080, 30 fps and HEVC.
-Use native dimensions/refresh rate or retain diagnostic WAV audio if needed. Custom fps must not exceed the source refresh rate:
+Roamer uses native frame notifications and hardware encoding to write one
+synchronized MOV with Simulator-only audio. See `roamer record --help` for
+quality options, recording outputs, and normal early completion.
+
+## Discover commands
+
+Use the help shipped with the selected executable for current capabilities,
+syntax, examples, output contracts, and side effects:
 
 ```bash
-roamer record 10 /tmp/roamer-native --native --keep-raw
-roamer record 10 /tmp/roamer-review --size 1280x720 --fps 24 --bitrate 2000000
+roamer --help
+roamer observe --help
+roamer audio --help
+roamer audio capture --help
+roamer help record
 ```
 
-For early completion, start recording in the background and send SIGUSR1 to
-that Roamer process after `recording.json` reaches the recording state.
-SIGINT/SIGTERM cancel the recording. See `roamer record --help` for options.
-
-Run `roamer --help` for the complete command syntax.
-
-## What Roamer can control
-
-- **App lifecycle:** `status`, `launch`, `wait`, `terminate`, `reboot`
-- **Spatial input:** `gaze`, `click`, `long-press`, `double-click`, `drag`, `magnify`, `rotate`
-- **System controls:** `home`, `pose`, `crown`, `indicator`
-- **Keyboard:** `key`, `type`
-- **Inspection:** `screenshot`, `observe`, `press`, `scene`, `observe --debug`
-- **Capture:** `audio status`, `audio capture`, `record`
+Help and version require no running Simulator. Follow the discovery syntax
+advertised by the installed version; older releases may have only root help.
 
 ## Guides
 
@@ -133,7 +130,7 @@ Run `roamer --help` for the complete command syntax.
 
 The [documentation index](docs/README.md) also links developer architecture, setup, testing,
 release, and private API boundaries. English is the primary documentation language;
-the selected CLI binary's help is the command syntax source of truth.
+the selected CLI binary's help is the command and usage source of truth.
 
 ## Coordinate rule
 

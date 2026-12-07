@@ -4,76 +4,68 @@ import RoamerCore
 struct CLI {
     private let simulator = SimulatorService()
 
-    private static let recordUsage = """
-    roamer record <duration-sec> <new-output-dir> [--size WIDTHxHEIGHT] [--fps N]
-                  [--codec hevc|h264] [--bitrate BPS] [--native] [--keep-raw]
-      Defaults: fit within 1920x1080, 30 fps, HEVC, target video bitrate 4000000 bit/s; no upscaling.
-      --native uses original pixel dimensions and display refresh rate; encoding remains lossy and real-time. Codec is configurable.
-      --fps cannot exceed the actual Simulator display refresh rate; no synthetic frames.
-      --keep-raw retains the original PCM WAV; no intermediate video is generated.
-      After recording.json reaches state=recording, send SIGUSR1 to this roamer process to finish early.
-      SIGINT/SIGTERM cancel recording.
-    """
-
     func run(arguments: [String]) async throws {
-        guard let command = arguments.first else {
-            print(Self.help)
+        guard let first = arguments.first else {
+            print(CLICommand.rootHelp)
             return
         }
-
-        let rest = Array(arguments.dropFirst())
-
-        switch command {
-        case "--version":
-            guard rest.isEmpty else {
+        if first == "--version" {
+            guard arguments.count == 1 else {
                 throw RoamerError.message("--version does not accept extra arguments")
             }
             print(RoamerVersion.display)
+            return
+        }
+        if CLICommand.isHelpFlag(first) {
+            try requireCount(Array(arguments.dropFirst()), 0, usage: "roamer --help")
+            print(CLICommand.rootHelp)
+            return
+        }
+        if first == "help" {
+            print(try CLICommand.help(for: Array(arguments.dropFirst())))
+            return
+        }
 
-        case "help", "-h", "--help":
-            guard rest.isEmpty else {
-                throw RoamerError.message("help does not accept extra arguments")
-            }
-            print(Self.help)
+        let (command, rest) = try CLICommand.resolve(arguments)
+        if rest.count == 1, CLICommand.isHelpFlag(rest[0]) {
+            print(command.help)
+            return
+        }
+        if command == .audio, rest.first == "help" {
+            print(try CLICommand.help(for: ["audio"] + rest.dropFirst()))
+            return
+        }
+        if rest.contains(where: CLICommand.isHelpFlag) {
+            throw RoamerError.message("Help must follow the command path without other arguments.\nUsage: \(command.usage)")
+        }
 
-        case "status":
-            try requireCount(rest, 0, usage: "roamer status")
+        switch command {
+        case .status:
+            try requireCount(rest, 0, usage: command.usage)
             let device = try simulator.bootedAVP()
             print("UDID=\(device.udid)")
 
-        case "audio":
-            guard let subcommand = rest.first else {
-                throw RoamerError.message("Usage: roamer audio <status|capture>")
+        case .audio:
+            if let subcommand = rest.first {
+                throw RoamerError.message("Unknown audio subcommand: \(subcommand)\nUsage: \(command.usage)")
             }
-            let audioArguments = Array(rest.dropFirst())
-            switch subcommand {
-            case "status":
-                try requireCount(audioArguments, 0, usage: "roamer audio status")
-                print(try SimulatorAudioStatus.current().json())
-            case "capture":
-                try requireCount(
-                    audioArguments,
-                    2,
-                    usage: "roamer audio capture <duration-sec> <new-output-dir>"
-                )
-                let duration = try parseDouble(audioArguments[0], name: "duration-sec")
-                print(try SimulatorAudioCaptureCommand.run(
-                    requestedDurationSeconds: duration,
-                    outputPath: audioArguments[1]
-                ))
-            default:
-                throw RoamerError.message(
-                    "Unknown audio subcommand: \(subcommand)\nUsage: roamer audio <status|capture>"
-                )
-            }
+            throw RoamerError.message("Usage: \(command.usage)")
 
-        case "record":
-            if rest == ["--help"] || rest == ["-h"] {
-                print(Self.recordUsage)
-                return
-            }
+        case .audioStatus:
+            try requireCount(rest, 0, usage: command.usage)
+            print(try SimulatorAudioStatus.current().json())
+
+        case .audioCapture:
+            try requireCount(rest, 2, usage: command.usage)
+            let duration = try parseDouble(rest[0], name: "duration-sec")
+            print(try SimulatorAudioCaptureCommand.run(
+                requestedDurationSeconds: duration,
+                outputPath: rest[1]
+            ))
+
+        case .record:
             guard rest.count >= 2 else {
-                throw RoamerError.message("Usage: \(Self.recordUsage)")
+                throw RoamerError.message("Usage: \(command.usage)")
             }
             let duration = try parseDouble(rest[0], name: "duration-sec")
             let options = try SimulatorRecordingOptions(arguments: Array(rest.dropFirst(2)))
@@ -83,18 +75,18 @@ struct CLI {
                 options: options
             ))
 
-        case "screenshot":
+        case .screenshot:
             guard rest.count <= 1 else {
-                throw RoamerError.message("Usage: roamer screenshot [path]")
+                throw RoamerError.message("Usage: \(command.usage)")
             }
-            let path = rest.first ?? "/tmp/avp-simulator.png"
+            let path = rest.first ?? CLICommand.defaultScreenshotPath
             let device = try simulator.bootedAVP()
             try simulator.screenshot(path, from: device)
             print(path)
 
-        case "observe":
+        case .observe:
             guard rest.count == 2 || (rest.count == 3 && rest[2] == "--debug") else {
-                throw RoamerError.message("Usage: roamer observe <bundle-id> <new-output-dir> [--debug]")
+                throw RoamerError.message("Usage: \(command.usage)")
             }
             print(try SimulatorObservation.capture(
                 bundleID: rest[0],
@@ -102,26 +94,26 @@ struct CLI {
                 debugVisualization: rest.count == 3
             ))
 
-        case "press":
-            try requireCount(rest, 2, usage: "roamer press <bundle-id> <node-id>")
+        case .press:
+            try requireCount(rest, 2, usage: command.usage)
             try SimulatorAccessibility.press(bundleID: rest[0], nodeID: rest[1])
             print("simulator accessibility press: ok")
 
-        case "scene":
-            try requireCount(rest, 2, usage: "roamer scene <bundle-id> <new-output-dir>")
+        case .scene:
+            try requireCount(rest, 2, usage: command.usage)
             print(try SimulatorSceneSnapshot.capture(bundleID: rest[0], outputPath: rest[1]))
 
-        case "launch":
-            try requireCount(rest, 1, usage: "roamer launch <bundle-id>")
+        case .launch:
+            try requireCount(rest, 1, usage: command.usage)
             let device = try simulator.bootedAVP()
             let output = try simulator.launch(rest[0], on: device)
             if !output.isEmpty {
                 print(output)
             }
 
-        case "wait":
+        case .wait:
             guard rest.count == 1 || rest.count == 2 else {
-                throw RoamerError.message("Usage: roamer wait <bundle-id> [timeout-sec]")
+                throw RoamerError.message("Usage: \(command.usage)")
             }
             let timeout = try rest.count == 2
                 ? parseDouble(rest[1], name: "timeout-sec")
@@ -129,29 +121,29 @@ struct CLI {
             let pid = try SimulatorAccessibility.wait(bundleID: rest[0], timeoutSeconds: timeout)
             print("simulator accessibility ready: PID=\(pid)")
 
-        case "terminate":
-            try requireCount(rest, 1, usage: "roamer terminate <bundle-id>")
+        case .terminate:
+            try requireCount(rest, 1, usage: command.usage)
             let device = try simulator.bootedAVP()
             try simulator.terminate(rest[0], on: device)
 
-        case "reboot":
-            try requireCount(rest, 0, usage: "roamer reboot")
+        case .reboot:
+            try requireCount(rest, 0, usage: command.usage)
             let device = try simulator.bootedAVP()
             try simulator.reboot(device)
             print("rebooted \(device.udid)")
 
-        case "home":
-            try requireCount(rest, 0, usage: "roamer home")
+        case .home:
+            try requireCount(rest, 0, usage: command.usage)
             let device = try simulator.bootedAVP()
             let input = try SimulatorHIDController(udid: device.udid)
             try input.home()
             print("simulator home: ok")
 
-        case "pose":
+        case .pose:
             try requireCount(
                 rest,
                 6,
-                usage: "roamer pose <x-m> <y-m> <z-m> <yaw-deg> <pitch-deg> <roll-deg>"
+                usage: command.usage
             )
             let x = try parseDouble(rest[0], name: "x")
             let y = try parseDouble(rest[1], name: "y")
@@ -172,16 +164,16 @@ struct CLI {
             try simulator.saveHeadPose(headPose, for: device)
             print("simulator pose: ok")
 
-        case "crown":
-            try requireCount(rest, 1, usage: "roamer crown <delta>")
+        case .crown:
+            try requireCount(rest, 1, usage: command.usage)
             let delta = try parseInt(rest[0], name: "delta")
             let device = try simulator.bootedAVP()
             let crown = try SimulatorCrownController(udid: device.udid)
             try crown.rotate(delta: delta)
             print("simulator crown: ok")
 
-        case "indicator":
-            try requireCount(rest, 1, usage: "roamer indicator <on|off>")
+        case .indicator:
+            try requireCount(rest, 1, usage: command.usage)
             let visible: Bool
             switch rest[0] {
             case "on": visible = true
@@ -192,16 +184,16 @@ struct CLI {
             _ = try SimulatorControlIndicator(udid: device.udid, visible: visible)
             print("simulator control indicator: \(visible ? "on" : "off")")
 
-        case "key":
-            try requireCount(rest, 1, usage: "roamer key <key|modifier+key>")
+        case .key:
+            try requireCount(rest, 1, usage: command.usage)
             let chord = try KeyboardChord(rest[0])
             let device = try simulator.bootedAVP()
             let input = try SimulatorHIDController(udid: device.udid)
             try input.keyChord(chord.usageCodes)
             print("simulator key: ok")
 
-        case "type":
-            try requireCount(rest, 1, usage: "roamer type <text>")
+        case .type:
+            try requireCount(rest, 1, usage: command.usage)
             let plan = try KeyboardTextPlan(rest[0])
             let device = try simulator.bootedAVP()
             let inputMode = try simulator.keyboardInputMode(for: device)
@@ -214,8 +206,8 @@ struct CLI {
             try input.typeText(plan)
             print("simulator type: ok")
 
-        case "gaze":
-            try requireCount(rest, 2, usage: "roamer gaze <x-px> <y-px>")
+        case .gaze:
+            try requireCount(rest, 2, usage: command.usage)
             let x = try parseDouble(rest[0], name: "x")
             let y = try parseDouble(rest[1], name: "y")
             let device = try simulator.bootedAVP()
@@ -224,12 +216,12 @@ struct CLI {
             try input.gaze(x: x, y: y, geometry: geometry)
             print("simulator gaze: ok")
 
-        case "click":
+        case .click:
             let parsed = try parseHandOption(rest)
             try requireCount(
                 parsed.arguments,
                 2,
-                usage: "roamer click <x-px> <y-px> [--hand left|right]"
+                usage: command.usage
             )
             let x = try parseDouble(parsed.arguments[0], name: "x")
             let y = try parseDouble(parsed.arguments[1], name: "y")
@@ -239,18 +231,18 @@ struct CLI {
             try input.click(x: x, y: y, hand: parsed.hand, geometry: geometry)
             print("simulator click: ok")
 
-        case "long-press":
+        case .longPress:
             let parsed = try parseHandOption(rest)
             guard parsed.arguments.count == 2 || parsed.arguments.count == 3 else {
                 throw RoamerError.message(
-                    "Usage: roamer long-press <x-px> <y-px> [duration-ms] [--hand left|right]"
+                    "Usage: \(command.usage)"
                 )
             }
             let x = try parseDouble(parsed.arguments[0], name: "x")
             let y = try parseDouble(parsed.arguments[1], name: "y")
             let duration = try parsed.arguments.count == 3
                 ? parseDouble(parsed.arguments[2], name: "duration-ms")
-                : 700
+                : CLICommand.defaultLongPressMilliseconds
             let device = try simulator.bootedAVP()
             let geometry = try simulator.displayGeometry(for: device)
             let input = try spatialInput(for: device)
@@ -263,12 +255,12 @@ struct CLI {
             )
             print("simulator long-press: ok")
 
-        case "double-click":
+        case .doubleClick:
             let parsed = try parseHandOption(rest)
             try requireCount(
                 parsed.arguments,
                 2,
-                usage: "roamer double-click <x-px> <y-px> [--hand left|right]"
+                usage: command.usage
             )
             let x = try parseDouble(parsed.arguments[0], name: "x")
             let y = try parseDouble(parsed.arguments[1], name: "y")
@@ -278,10 +270,10 @@ struct CLI {
             try input.doubleClick(x: x, y: y, hand: parsed.hand, geometry: geometry)
             print("simulator double-click: ok")
 
-        case "magnify":
+        case .magnify:
             guard rest.count == 3 || rest.count == 4 else {
                 throw RoamerError.message(
-                    "Usage: roamer magnify <x-px> <y-px> <scale> [duration-ms]"
+                    "Usage: \(command.usage)"
                 )
             }
             let x = try parseDouble(rest[0], name: "x")
@@ -289,7 +281,7 @@ struct CLI {
             let scale = try parseDouble(rest[2], name: "scale")
             let duration = try rest.count == 4
                 ? parseDouble(rest[3], name: "duration-ms")
-                : 500
+                : CLICommand.defaultGestureMilliseconds
             let device = try simulator.bootedAVP()
             let geometry = try simulator.displayGeometry(for: device)
             let input = try spatialInput(for: device)
@@ -302,10 +294,10 @@ struct CLI {
             )
             print("simulator magnify: ok")
 
-        case "rotate":
+        case .rotate:
             guard rest.count == 3 || rest.count == 4 else {
                 throw RoamerError.message(
-                    "Usage: roamer rotate <x-px> <y-px> <degrees> [duration-ms]"
+                    "Usage: \(command.usage)"
                 )
             }
             let x = try parseDouble(rest[0], name: "x")
@@ -313,7 +305,7 @@ struct CLI {
             let degrees = try parseDouble(rest[2], name: "degrees")
             let duration = try rest.count == 4
                 ? parseDouble(rest[3], name: "duration-ms")
-                : 500
+                : CLICommand.defaultGestureMilliseconds
             let device = try simulator.bootedAVP()
             let geometry = try simulator.displayGeometry(for: device)
             let input = try spatialInput(for: device)
@@ -326,11 +318,11 @@ struct CLI {
             )
             print("simulator rotate: ok")
 
-        case "drag":
+        case .drag:
             let parsed = try parseHandOption(rest)
             guard parsed.arguments.count == 4 || parsed.arguments.count == 5 else {
                 throw RoamerError.message(
-                    "Usage: roamer drag <from-x> <from-y> <to-x> <to-y> [duration-ms] [--hand left|right]"
+                    "Usage: \(command.usage)"
                 )
             }
             let fromX = try parseDouble(parsed.arguments[0], name: "from-x")
@@ -339,7 +331,7 @@ struct CLI {
             let toY = try parseDouble(parsed.arguments[3], name: "to-y")
             let duration = try parsed.arguments.count == 5
                 ? parseDouble(parsed.arguments[4], name: "duration-ms")
-                : 500
+                : CLICommand.defaultGestureMilliseconds
             let device = try simulator.bootedAVP()
             let geometry = try simulator.displayGeometry(for: device)
             let input = try spatialInput(for: device)
@@ -353,9 +345,6 @@ struct CLI {
                 geometry: geometry
             )
             print("simulator drag: ok")
-
-        default:
-            throw RoamerError.message("Unknown command: \(command)\n\n\(Self.help)")
         }
     }
 
@@ -430,53 +419,4 @@ struct CLI {
         }
         return result
     }
-
-    static let help = """
-    roamer — Control Apple Vision Pro Simulator directly
-
-    Usage:
-      roamer --version
-      roamer status
-      roamer audio status
-      roamer audio capture <duration-sec> <new-output-dir>
-      \(recordUsage)
-      roamer screenshot [path]
-      roamer observe <bundle-id> <new-output-dir> [--debug]
-      roamer press <bundle-id> <node-id>
-      roamer scene <bundle-id> <new-output-dir>
-      roamer launch <bundle-id>
-      roamer wait <bundle-id> [timeout-sec]
-      roamer terminate <bundle-id>
-      roamer reboot
-      roamer home
-      roamer pose <x-m> <y-m> <z-m> <yaw-deg> <pitch-deg> <roll-deg>
-      roamer crown <delta>
-      roamer indicator <on|off>
-      roamer key <key|modifier+key>
-      roamer type <text>
-      roamer gaze <x-px> <y-px>
-      roamer click <x-px> <y-px> [--hand left|right]
-      roamer long-press <x-px> <y-px> [duration-ms] [--hand left|right]
-      roamer double-click <x-px> <y-px> [--hand left|right]
-      roamer magnify <x-px> <y-px> <scale> [duration-ms]
-      roamer rotate <x-px> <y-px> <degrees> [duration-ms]
-      roamer drag <from-x> <from-y> <to-x> <to-y> [duration-ms] [--hand left|right]
-
-    key supports Return/Escape/Delete/Tab/Space, arrow keys, letters, digits, and Shift/Control/Option chords.
-    audio status reads the current Simulator input/output routes, effective host devices, and available host audio devices; it does not change routes.
-    audio capture captures only the current AVP Simulator output. The source set is frozen at startup; the output directory must not exist.
-    record reads the Simulator framebuffer directly, hardware-encodes in real time, and writes synchronized Simulator-only audio and video to MOV. The output directory must not exist.
-    type supports letters, digits, and spaces in the verified visionOS English (US) input mode. It does not switch input modes.
-    Command modifier input through Roamer is not supported on Xcode 27 Apple Vision Pro Simulator.
-    crown accepts delta -20...20, requesting a relative change of delta × 0.05. The Simulator determines the resulting immersion level.
-    Roamer enables native XROS Show Gaze Target by default. indicator off is temporary; the next ordinary binding enables it again. No custom overlay is drawn.
-    click/long-press/double-click/drag use the right hand by default; --hand left selects the left hand.
-    gaze/click/long-press/double-click/magnify/rotate/drag use original pixels from the latest roamer screenshot.
-    observe saves the actual screenshot and native AX of the specified running App. --debug captures native XYZ axes and bounds after render synchronization, then restores original settings. Use a new directory with an existing parent; the App is not launched automatically.
-    press performs native Press on a current-PID AX node using the node-id returned by observe. Nodes from an old PID are rejected.
-    wait requires readable native AX for the current running instance. Default timeout: 30 seconds; range: 0.1...300. It does not launch the App.
-    scene briefly attaches to and pauses the target, then detaches. It outputs native entities, a real screenshot, and bounds overview/three orthographic views. It does not take over an existing debugger.
-    AX frames are unconverted platform/window coordinates, not screenshot pixels or XYZ. Do not use them as click coordinates. Channel failures are recorded in observation.json.
-    Roamer does not operate Device Hub, move the macOS pointer, or steal macOS focus.
-    """
 }

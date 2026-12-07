@@ -41,6 +41,11 @@ same change.
   by the current operation; detach only its debugger and delete only temporary
   files with proven ownership. Expose cancellation, timeout, partial success,
   and cleanup failures.
+- **Versioned CLI help:** Discover commands from the actual executable. Keep
+  command identity, usage, and help in one owner; every command path must
+  provide offline, side-effect-free help. See the
+  [CLI design standard](docs/standards.md#cli-help-and-versioned-contracts).
+  Do not duplicate version-specific operating instructions in the Skill.
 - **Output contracts:** `observation.json`, `scene.json`, `audio.json`, and
   `recording.json` have automation consumers. When changing schemas, units,
   filenames, states, or non-atomic capture semantics, update actual producers,
@@ -57,7 +62,7 @@ same change.
 
 | Area | Authoritative guidance |
 | --- | --- |
-| CLI, layers, and cross-command state | [Architecture](docs/architecture.md); `CLI.help` in `Sources/RoamerCLI/CLI.swift` |
+| CLI, layers, and cross-command state | [Architecture](docs/architecture.md); `CLICommand` in `Sources/RoamerCLI/CLICommand.swift` |
 | Swift, arguments, errors, native bridges | [Standards](docs/standards.md) |
 | Definition of done, unit tests, real Simulator, host safety | [Testing](docs/testing.md); [Fixture guide](Tests/SimulatorFixture/README.md) |
 | Environment, builds, debugging | [Development](docs/development.md) |

@@ -27,7 +27,9 @@ identifies the maintenance trigger.
 
 Each feature guide starts with a brief description followed by `## Invariants`
 as its first second-level heading. Describe mechanisms, failure and recovery,
-and verification rather than duplicating `CLI.help`.
+and verification rather than duplicating the executable's versioned help.
+The [CLI design standard](standards.md#cli-help-and-versioned-contracts)
+defines command discovery and the boundary between help, guides, and Skill.
 
 | Document | User capability | Update when |
 | --- | --- | --- |

@@ -9,8 +9,15 @@ See the [feature guides](README.md#feature-guides) for feature-specific invarian
 
 `Sources/RoamerCLI/main.swift` enters `CLI.run(arguments:)`. `CLI.swift` parses
 commands, validates positional arguments, invokes `RoamerCore`, and prints
-results. **`CLI.help` is the authoritative, complete command reference.**
-The README and feature guides do not duplicate it.
+results. `CLICommand.swift` owns command identity, summaries, usage, and
+detailed help. Root discovery, nested command resolution, and usage errors
+share that definition; the execution switch is exhaustive over the same
+command identities. Help and version return before Simulator operations.
+
+The selected executable's `--help` and `<command> --help` are the authoritative
+user-facing command reference. The README offers onboarding examples;
+feature guides own underlying invariants and implementation details.
+See the [CLI design standard](standards.md#cli-help-and-versioned-contracts).
 
 | Owner | Responsibilities | Does not own |
 | --- | --- | --- |

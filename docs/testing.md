@@ -13,7 +13,7 @@ specific Fixture operations.
 | --- | --- |
 | Testable feature or defect | Identify the original trigger and root cause. Preserve a regression that fails under the old behavior (Red), make it pass (Green), then refactor and remove obsolete paths. |
 | Swift unit tests | `swift test` discovers and runs the relevant `RoamerCoreTests`; check complete exit status, failures, and skips. |
-| Build and CLI | `swift build -c release` succeeds. Run local `.build/release/roamer --help` and `--version`; public commands agree with `CLI.help`. |
+| Build and CLI | `swift build -c release` succeeds. Run local `.build/release/roamer --help`, `--version`, and command-specific help; discovery and usage agree with `CLICommand` and actual parsing. |
 | Real Simulator | For device, spatial input, keyboard, AX, private ABI, scene, audio, recording, or recovery changes, verify the full path on a booted AVP Simulator. |
 | Host safety and recovery | macOS foreground focus and pointer remain unchanged. Failure, interruption, timeout, concurrency, and recovery affect only owned resources; no leaks or leftover debuggers. |
 | Documentation and diff | Keep feature guides and English/localized user entry points aligned. Check live links, anchors, indexes, schema facts, and `git diff --check`. |
@@ -64,14 +64,16 @@ not private platform ABI compatibility.
 | Layer | Current entry point | Evidence and limits |
 | --- | --- | --- |
 | Unit | `Tests/RoamerCoreTests` / `swift test` | Arguments, projection, codecs, lifecycle. Does not prove the Simulator receives input. |
+| CLI discovery | `CLIHelpTests` / `swift test` | Runs the built CLI for root, group, leaf help, aliases and malformed requests with an invalid DEVELOPER_DIR. Checks usage errors, output and version without device operations. |
 | Native media integration | `SimulatorRecordingTests` / `swift test` | Real H.264/HEVC hardware encoding on macOS with controlled IOSurface and PCM; single MOV, scaling, sampling, synchronization, images, cleanup, and cancellation. Does not prove the private Simulator framebuffer or CoreAudio tap works. |
 | Fixture / oracle | `Tests/SimulatorFixture` | Gestures, keyboard, AX, entities, tone, and session actually received by the App; not Roamer's production observation output. |
 | Real Simulator | Native `simctl`, production `roamer`, screenshots, outputs, and independent oracle | End-to-end behavior in the tested environment; not proof for physical Vision Pro or other SDK versions. |
 | macOS host checks | Foreground App, pointer, route, helper/debugger/tap state before and after | No focus theft or changes to unowned resources; Fixture logs alone are insufficient. |
 | CI | [ci.yml](../.github/workflows/ci.yml) | Swift tests, arm64 build, and version checks on the runner; no real visual, interactive, or A/V end-to-end acceptance. |
 
-`RoamerCoreTests` is the single SwiftPM test target. The Fixture is a separate
-visionOS App; `swift test` does not build or run it automatically.
+`RoamerCoreTests` is the single SwiftPM test target and depends on the CLI
+executable for process-level help tests. The Fixture is a separate visionOS
+App; `swift test` does not build or run it automatically.
 Isolate temporary files, evidence, and target state. Do not destructively reset
 a user's existing App, Simulator workspace, or debugger. Do not replay
 non-idempotent spatial input when the outcome is unknown.

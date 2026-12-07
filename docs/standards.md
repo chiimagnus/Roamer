@@ -22,9 +22,6 @@ do not apply.** Follow the existing ownership of state, HID, and private ABI.
 - Validate arguments and bounds before private API calls. Explicitly reject
   non-finite floats, invalid hands, unknown options, and wrong argument counts.
   Do not hide invalid input by clamping or silently substituting defaults.
-- `CLI.help` defines command syntax. Update parser tests and English/localized
-  user entry points when changing arguments, defaults, or visible errors.
-  Do not maintain drifting full option tables in multiple documents.
 - `observation.json`, `scene.json`, `audio.json`, and `recording.json` have
   automation consumers. Before changing types, units, states, filenames,
   publication timing, or non-atomic capture markers, identify consumers and
@@ -33,6 +30,48 @@ do not apply.** Follow the existing ownership of state, HID, and private ABI.
 - Classify failures so callers can act. Do not represent unsupported,
   unavailable, or unknown outcomes as empty results or success.
   Obtain new evidence before retrying non-idempotent spatial input.
+
+## CLI help and versioned contracts
+
+Follow the progressive help pattern demonstrated by Notion CLI (`ntn`):
+make the executable the primary operating manual for both humans and agents.
+
+- **Discover:** `roamer --help` lists commands and concise purposes.
+  `roamer audio --help` lists nested commands. Keep these views short;
+  detailed parameters belong at the relevant leaf.
+- **Inspect:** Every command path supports `--help`, `-h`, and
+  `roamer help <command path>`. Leaf help describes purpose, exact usage,
+  arguments, options, defaults, units, bounds, incompatible combinations,
+  output formats, state and failure semantics, examples, and relevant side
+  effects. Include only sections that apply. Help must explain how to
+  verify a result, not just how to invoke an operation.
+- **One command owner:** `CLICommand` in
+  [CLICommand.swift](../Sources/RoamerCLI/CLICommand.swift) supplies command
+  identities, discovery, usage errors, and help. Dispatch uses those identities;
+  share implementation-owned defaults where practical. Verify documented
+  arguments and bounds against the parser and core implementation.
+  Do not introduce a separate help framework or generated manual.
+- **Safe discovery:** Help and version work without an available device,
+  credentials, network access, or a usable Xcode installation. Resolve help
+  before operations or runtime checks. Valid help returns zero and writes to
+  stdout; invalid command paths or mixed help/action requests fail nonzero
+  with diagnostics on stderr and no operation side effects.
+- **Version ownership:** Ship help inside the executable, in the same change
+  and release as behavior. Always use the selected binary's advertised help,
+  not the latest repository documentation or a remembered syntax. Preserve
+  machine-readable output contracts; scripts should consume declared
+  fields and states rather than parse explanatory prose.
+- **Documentation boundaries:** The README is onboarding, feature guides
+  explain stable invariants and implementation, and the Roamer Skill routes
+  agents to the actual help and retains only stable cross-command principles.
+  Do not duplicate command tables, options, defaults, or version-specific
+  protocols in Skills. Add extra documentation commands only for a real
+  discoverability or schema need not met by ordinary help.
+- **Verification:** Run the actual executable for every root, group, and
+  leaf help path and alias, malformed requests, and argument/usage errors.
+  Check exit status, stdout/stderr, absence of side effects, and parity
+  with behavior. Verify the packaged executable too when publishing.
+  See [Testing](testing.md).
 
 ## Concurrency and native boundaries
 
