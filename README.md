@@ -56,6 +56,8 @@ swift build -c release
 
 The examples below assume `.build/release/roamer` is available as `roamer`.
 
+For AI-assisted visionOS testing, use the [Roamer Skill](skills/roamer/SKILL.md).
+
 ## Quick start
 
 Launch an app and wait until its Accessibility tree is ready:

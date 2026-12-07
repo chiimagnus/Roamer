@@ -53,6 +53,8 @@ swift build -c release
 
 以下示例假设 `.build/release/roamer` 已经可以通过 `roamer` 调用。
 
+AI 辅助 visionOS 调试与验收请使用 [Roamer Skill](skills/roamer/SKILL.md)。
+
 ## 快速开始
 
 启动 App，并等待 Accessibility 可用：
