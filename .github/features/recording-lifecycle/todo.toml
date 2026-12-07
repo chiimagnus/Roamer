@@ -1,0 +1,34 @@
+version = 1
+current_task_id = ""
+
+[[tasks]]
+id = "P1-T1"
+title = "音频对象退出与采集终止"
+status = "completed"
+plan = "plan-p1.md#p1-t1"
+commit = "ee22d22"
+note = "真实有声源延迟发声、退出、初始集合隔离，90/210/18 s、独立 audio capture 及 HAL 回归均通过。"
+
+[[tasks]]
+id = "P1-T2"
+title = "录制实际完成与失败分离"
+status = "completed"
+plan = "plan-p1.md#p1-t2"
+commit = "ee22d22"
+note = "实际 PCM 精确结束、16 组短录制、单样本、1.001 s、立即/重复 SIGUSR1、准备阶段请求和取消验证。"
+
+[[tasks]]
+id = "P1-T3"
+title = "轻量成片与原始证据生命周期"
+status = "completed"
+plan = "plan-p1.md#p1-t3"
+commit = "ee22d22"
+note = "原生回调异步编码、单 MOV、HEVC/H264 同场景系统对照，低帧率与输出尺寸、WAV/failed 文件契约及隔离 ENOSPC 通过。"
+
+[[tasks]]
+id = "P1-T4"
+title = "最大可行覆盖与真实验收"
+status = "completed"
+plan = "plan-p1.md#p1-t4"
+commit = "ee22d22"
+note = "135 XCTest、Release/Fixture、22 组参数/信号矩阵、90/210/18 s 有声源、静态画质对照及独立卷磁盘故障通过；本阶段验收证据与环境限制见 audit 与 research，不声称其它 SDK/完整动态曲目已验收。"

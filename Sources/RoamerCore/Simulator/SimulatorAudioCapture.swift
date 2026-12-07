@@ -20,7 +20,7 @@ final class SimulatorAudioCapture {
         let schemaVersion: Int
         let state: State
         let deviceUDID: String
-        let audioFile: String
+        var audioFile: String?
         let sourceSetPolicy: String
         let sources: [SimulatorAudioSourceProcess]
         let format: CoreAudioProcessTap.StreamFormat?
@@ -51,8 +51,10 @@ final class SimulatorAudioCapture {
     private let device: SimulatorDevice
     private let requestedDurationSeconds: Double
     private let outputDirectory: URL
+    private let movie: SimulatorLiveMovie?
     private let audioURL: URL
     private let manifestURL: URL
+    private let receiptReserveURL: URL
     private let startedAt: Date
     private let interruptionLock = NSLock()
 
@@ -62,11 +64,13 @@ final class SimulatorAudioCapture {
     private var ready: Ready?
     private var interruptionRequested = false
     private var finalized = false
+    private var ownsReceiptReserve = false
 
     init(
         device: SimulatorDevice,
         requestedDurationSeconds: Double,
-        outputDirectory: URL
+        outputDirectory: URL,
+        movie: SimulatorLiveMovie? = nil
     ) throws {
         guard requestedDurationSeconds.isFinite, requestedDurationSeconds > 0 else {
             throw RoamerError.message("duration-sec 必须是大于 0 的有限秒数")
@@ -74,8 +78,10 @@ final class SimulatorAudioCapture {
         self.device = device
         self.requestedDurationSeconds = requestedDurationSeconds
         self.outputDirectory = outputDirectory
+        self.movie = movie
         audioURL = outputDirectory.appendingPathComponent(Self.audioFilename)
         manifestURL = outputDirectory.appendingPathComponent(Self.manifestFilename)
+        receiptReserveURL = outputDirectory.appendingPathComponent(".capture-receipts.reserve")
         startedAt = Date()
 
         guard !FileManager.default.fileExists(atPath: audioURL.path),
@@ -89,11 +95,13 @@ final class SimulatorAudioCapture {
             routeBefore = try Self.routeSnapshot(udid: device.udid)
             sources = try SimulatorAudioProcessDiscovery.captureStartSnapshot(for: device)
             try writeManifest(state: .preparing)
+            try reserveReceiptSpace()
 
             let processTap = try CoreAudioProcessTap(
                 sources: sources,
                 outputURL: audioURL,
-                requestedDurationSeconds: requestedDurationSeconds
+                requestedDurationSeconds: requestedDurationSeconds,
+                movie: movie
             )
             interruptionLock.lock()
             tap = processTap
@@ -126,6 +134,7 @@ final class SimulatorAudioCapture {
         }
         do {
             let completion = try tap.waitUntilComplete()
+            if movie == nil { try releaseReceiptSpace() }
             let routeAfter = try Self.routeSnapshot(udid: device.udid)
             let manifest = makeManifest(
                 state: .completed,
@@ -160,19 +169,24 @@ final class SimulatorAudioCapture {
         requestInterruption()
 
         var completion: CoreAudioProcessTap.Completion?
-        var cleanupError: Error?
+        var cleanupFailures: [String] = []
+        movie?.requestInterruption()
         if let tap {
             do {
                 completion = try tap.stop()
             } catch {
-                cleanupError = error
+                cleanupFailures.append("音频清理失败：\(error)")
             }
+        }
+        movie?.cancel()
+        do {
+            try releaseReceiptSpace()
+        } catch {
+            cleanupFailures.append("释放清单预留空间失败：\(error)")
         }
 
         let routeAfter = try? Self.routeSnapshot(udid: device.udid)
-        let failureText = cleanupError.map {
-            "\(failure)；音频清理失败：\($0)"
-        } ?? failure
+        let failureText = ([failure] + cleanupFailures).joined(separator: "；")
         let manifest = makeManifest(
             state: .failed,
             completion: completion,
@@ -182,10 +196,36 @@ final class SimulatorAudioCapture {
         try write(manifest)
         finalized = true
 
-        if cleanupError != nil {
+        if !cleanupFailures.isEmpty {
             throw RoamerError.message(failureText)
         }
         return manifest
+    }
+
+    // Keep allocated space on the output volume for atomic terminal receipts,
+    // including when media writers exhaust that volume. This is not a sparse file.
+    private func reserveReceiptSpace() throws {
+        let manifestBytes = try manifestURL.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+        let bytes = 128 * 1024 + 4 * manifestBytes
+        let fd = open(receiptReserveURL.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
+        guard fd >= 0 else {
+            throw RoamerError.message("无法预留录制清单空间：\(String(cString: strerror(errno)))")
+        }
+        ownsReceiptReserve = true
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        try handle.write(contentsOf: Data(repeating: 0xA5, count: bytes))
+        try handle.synchronize()
+        try handle.close()
+        let allocated = try receiptReserveURL.resourceValues(forKeys: [.fileAllocatedSizeKey]).fileAllocatedSize ?? 0
+        guard allocated >= bytes else {
+            throw RoamerError.message("录制清单空间未实际分配")
+        }
+    }
+
+    func releaseReceiptSpace() throws {
+        guard ownsReceiptReserve else { return }
+        try FileManager.default.removeItem(at: receiptReserveURL)
+        ownsReceiptReserve = false
     }
 
     var manifestPath: String {
@@ -246,10 +286,10 @@ final class SimulatorAudioCapture {
         failure: String?
     ) -> Manifest {
         Manifest(
-            schemaVersion: 1,
+            schemaVersion: 2,
             state: state,
             deviceUDID: device.udid,
-            audioFile: Self.audioFilename,
+            audioFile: FileManager.default.fileExists(atPath: audioURL.path) ? Self.audioFilename : nil,
             sourceSetPolicy: Self.sourceSetPolicy,
             sources: sources,
             format: ready?.format,
@@ -267,7 +307,35 @@ final class SimulatorAudioCapture {
         )
     }
 
+    static func retireRawAudio(in directory: URL, manifest: Manifest) throws {
+        guard manifest.state == .completed, manifest.audioFile == audioFilename else {
+            throw RoamerError.message("原始音频尚未完成，不能清理")
+        }
+        let url = directory.appendingPathComponent(audioFilename)
+        let manifestURL = directory.appendingPathComponent(manifestFilename)
+        var retired = manifest
+        retired.audioFile = nil
+        // First make the manifest safe for consumers. On deletion failure,
+        // restore the original reference; the recording still has a valid final movie.
+        try write(retired, to: manifestURL)
+        do {
+            try FileManager.default.removeItem(at: url)
+        } catch {
+            let deletionError = error
+            do {
+                try write(manifest, to: manifestURL)
+            } catch {
+                throw RoamerError.message("清理原始音频失败：\(deletionError)；恢复音频清单失败：\(error)")
+            }
+            throw deletionError
+        }
+    }
+
     private func write(_ manifest: Manifest) throws {
+        try Self.write(manifest, to: manifestURL)
+    }
+
+    private static func write(_ manifest: Manifest, to manifestURL: URL) throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601

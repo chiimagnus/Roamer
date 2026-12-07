@@ -54,6 +54,7 @@ final class CoreAudioProcessTap {
 
     private let sources: [SimulatorAudioSourceProcess]
     private let outputURL: URL
+    private let movie: SimulatorLiveMovie?
     private let requestedDurationSeconds: Double
     private let callbackQueue = DispatchQueue(label: "roamer.audio.tap")
     private let sourceActivityQueue = DispatchQueue(label: "roamer.audio.source-activity")
@@ -87,7 +88,8 @@ final class CoreAudioProcessTap {
     init(
         sources: [SimulatorAudioSourceProcess],
         outputURL: URL,
-        requestedDurationSeconds: Double
+        requestedDurationSeconds: Double,
+        movie: SimulatorLiveMovie? = nil
     ) throws {
         guard !sources.isEmpty else {
             throw RoamerError.message("CoreAudio Process Tap source 不能为空")
@@ -100,6 +102,7 @@ final class CoreAudioProcessTap {
         }
         self.sources = sources
         self.outputURL = outputURL
+        self.movie = movie
         self.requestedDurationSeconds = requestedDurationSeconds
     }
 
@@ -115,10 +118,7 @@ final class CoreAudioProcessTap {
             tapDescription.isProcessRestoreEnabled = false
 
             tapUID = tapDescription.uuid.uuidString
-            try check(
-                AudioHardwareCreateProcessTap(tapDescription, &tapID),
-                "创建 CoreAudio Process Tap"
-            )
+            try applyTapSources(tapDescription, ids: survivingSourceIDs(), creating: true)
             self.tapDescription = tapDescription
             try installSourceOutputListeners()
 
@@ -149,12 +149,12 @@ final class CoreAudioProcessTap {
                 "创建 CoreAudio private aggregate device"
             )
 
-            try createWriter(clientFormat: stream)
-
             callbackTargetFrameCount = try Self.targetFrameCount(
                 durationSeconds: requestedDurationSeconds,
                 sampleRate: stream.mSampleRate
             )
+            try createWriter(clientFormat: stream)
+            try movie?.prepareAudio(stream)
             let callbackWriter = writer!
             let bytesPerFrame = stream.mBytesPerFrame
             try check(
@@ -163,7 +163,7 @@ final class CoreAudioProcessTap {
                     aggregateID,
                     callbackQueue
                 ) { [self] _, inputData, inputTime, _, _ in
-                    guard !callbackCompletionSignaled,
+                    guard !callbackCompletionSignaled, !isInterruptionRequested,
                           inputData.pointee.mNumberBuffers > 0 else { return }
                     let firstBuffer = inputData.pointee.mBuffers
                     guard firstBuffer.mData != nil,
@@ -171,38 +171,63 @@ final class CoreAudioProcessTap {
                           bytesPerFrame > 0 else {
                         return
                     }
+                    let buffers = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: inputData))
                     let frames = UInt64(firstBuffer.mDataByteSize / bytesPerFrame)
                     guard frames > 0 else { return }
-
-                    if callbackFirstSampleHostTime == nil,
-                       !callbackFirstSampleTimestampInvalid {
-                        if let hostTime = Self.validatedHostTime(
+                    do {
+                        guard buffers.allSatisfy({
+                            $0.mData != nil && $0.mDataByteSize == firstBuffer.mDataByteSize
+                        }), firstBuffer.mDataByteSize % bytesPerFrame == 0,
+                        callbackFrameCount < callbackTargetFrameCount else {
+                            throw RoamerError.message("HAL 音频缓冲区或采样范围无效")
+                        }
+                        guard let hostTime = Self.validatedHostTime(
                             flags: inputTime.pointee.mFlags,
                             hostTime: inputTime.pointee.mHostTime
-                        ) {
-                            callbackFirstSampleHostTime = hostTime
-                        } else {
+                        ) else {
                             callbackFirstSampleTimestampInvalid = true
+                            throw RoamerError.message("实时音频 buffer 缺少有效 host time")
                         }
-                        readySemaphore.signal()
-                    }
-
-                    let writeStatus = ExtAudioFileWriteAsync(
-                        callbackWriter,
-                        UInt32(frames),
-                        inputData
-                    )
-                    if writeStatus != noErr {
-                        callbackWriteError = writeStatus
+                        let accepted = min(frames, callbackTargetFrameCount - callbackFrameCount)
+                        let startingFrame = callbackFrameCount
+                        // The tail must be identical in WAV and MOV, including a
+                        // request shorter than a single HAL callback.
+                        func writeAccepted(_ list: UnsafePointer<AudioBufferList>) throws {
+                            let status = ExtAudioFileWriteAsync(callbackWriter, UInt32(accepted), list)
+                            guard status == noErr else {
+                                callbackWriteError = status
+                                throw RoamerError.message("写入 WAV：OSStatus \(status)")
+                            }
+                            callbackFrameCount += accepted
+                            try movie?.enqueueAudio(
+                                list, frames: accepted, halFrames: frames, startingFrame: startingFrame, hostTime: hostTime
+                            )
+                        }
+                        if accepted == frames {
+                            try writeAccepted(inputData)
+                        } else {
+                            let tail = AudioBufferList.allocate(maximumBuffers: buffers.count)
+                            defer { tail.unsafeMutablePointer.deallocate() }
+                            for index in buffers.indices {
+                                var buffer = buffers[index]
+                                buffer.mDataByteSize = UInt32(accepted * UInt64(bytesPerFrame))
+                                tail[index] = buffer
+                            }
+                            try writeAccepted(UnsafePointer(tail.unsafeMutablePointer))
+                        }
+                        if callbackFirstSampleHostTime == nil {
+                            callbackFirstSampleHostTime = hostTime
+                            readySemaphore.signal()
+                        }
+                    } catch {
                         callbackCompletionSignaled = true
-                        terminalSemaphore.signal()
+                        recordRuntimeFailure(String(describing: error))
                         return
                     }
-
-                    callbackFrameCount += frames
                     if callbackFrameCount >= callbackTargetFrameCount,
                        !callbackCompletionSignaled {
                         callbackCompletionSignaled = true
+                        movie?.endAudio()
                         terminalSemaphore.signal()
                     }
                 },
@@ -307,7 +332,10 @@ final class CoreAudioProcessTap {
             return true
         }
         if accepted {
-            callbackQueue.sync { callbackCompletionSignaled = true }
+            callbackQueue.sync {
+                callbackCompletionSignaled = true
+                movie?.endAudio()
+            }
             terminalSemaphore.signal()
         }
     }
@@ -332,8 +360,8 @@ final class CoreAudioProcessTap {
     static func validateCapturedFrames(
         _ frames: UInt64, target: UInt64, completionRequested: Bool
     ) throws {
-        guard target > 0, frames > 0,
-              frames >= target || completionRequested else {
+        guard target > 0, frames > 0, frames <= target,
+              frames == target || completionRequested else {
             throw RoamerError.message("Simulator 音频未达到请求帧数")
         }
     }
@@ -353,6 +381,15 @@ final class CoreAudioProcessTap {
             throw RoamerError.message("音频采集时长超出可表示的 frame 范围")
         }
         return UInt64(rawFrames)
+    }
+
+    static func waveFileType(frames: UInt64, channels: UInt32) -> AudioFileTypeID {
+        // Reserve header/chunk overhead in ordinary RIFF; RF64 retains PCM
+        // and .wav semantics when the 32-bit RIFF size cannot represent it.
+        let bytesPerFrame = UInt64(channels) * 2
+        let maxRIFFData = UInt64(UInt32.max) - 4096
+        return bytesPerFrame > 0 && frames <= maxRIFFData / bytesPerFrame
+            ? kAudioFileWAVEType : kAudioFileRF64Type
     }
 
     static func validatedHostTime(
@@ -382,50 +419,92 @@ final class CoreAudioProcessTap {
         )
         for source in sources {
             let objectID = source.audioObjectID
+            guard try SimulatorAudioProcessDiscovery.processPID(objectID: objectID) == source.pid else { continue }
             let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
                 self?.refreshTapWhenSourceStartsOutput(objectID)
             }
-            try check(
-                AudioObjectAddPropertyListenerBlock(
-                    objectID,
-                    &address,
-                    sourceActivityQueue,
-                    block
-                ),
-                "监听 CoreAudio source output 状态"
+            let status = AudioObjectAddPropertyListenerBlock(
+                objectID, &address, sourceActivityQueue, block
             )
+            if status == kAudioHardwareBadObjectError,
+               try !Self.currentProcessIDs().contains(objectID) { continue }
+            try check(status, "监听 CoreAudio source output 状态")
             sourceOutputListeners.append(.init(objectID: objectID, block: block))
         }
+    }
+
+    private func survivingSourceIDs() throws -> [AudioObjectID] {
+        let current = try Self.currentProcessIDs()
+        return try sources.compactMap { source in
+            guard current.contains(source.audioObjectID),
+                  try SimulatorAudioProcessDiscovery.processPID(objectID: source.audioObjectID) == source.pid else {
+                return nil
+            }
+            return source.audioObjectID
+        }
+    }
+
+    private func applyTapSources(
+        _ description: CATapDescription, ids: [AudioObjectID], creating: Bool
+    ) throws {
+        var remaining = ids
+        while !remaining.isEmpty {
+            description.processes = remaining
+            let status: OSStatus
+            if creating {
+                status = AudioHardwareCreateProcessTap(description, &tapID)
+            } else {
+                var address = AudioObjectPropertyAddress(
+                    mSelector: kAudioTapPropertyDescription,
+                    mScope: kAudioObjectPropertyScopeGlobal,
+                    mElement: kAudioObjectPropertyElementMain
+                )
+                var object = Unmanaged.passUnretained(description).toOpaque()
+                status = AudioObjectSetPropertyData(
+                    tapID, &address, 0, nil,
+                    UInt32(MemoryLayout<UnsafeMutableRawPointer>.size), &object
+                )
+            }
+            if status == noErr { return }
+            // Retry only after observing a smaller original source set. No new
+            // PID enters the tap, and unrelated HAL errors remain failures.
+            if status == kAudioHardwareBadObjectError, !creating || tapID == kAudioObjectUnknown {
+                let surviving = Set(try survivingSourceIDs())
+                let next = remaining.filter(surviving.contains)
+                if next.count < remaining.count {
+                    remaining = next
+                    continue
+                }
+            }
+            try check(status, creating ? "创建 CoreAudio Process Tap" : "刷新 CoreAudio Process Tap")
+        }
+        // A live tap may become silent after its last source exits. An empty
+        // initial source set, however, cannot identify the requested capture.
+        if creating { throw RoamerError.message("录制开始前全部 Simulator 音源已退出") }
     }
 
     private func refreshTapWhenSourceStartsOutput(_ objectID: AudioObjectID) {
         guard let tapDescription, !isInterruptionRequested,
               tapID != kAudioObjectUnknown else { return }
         do {
-            let current = try Self.currentProcessIDs()
-            guard current.contains(objectID) else { return }
-            do {
-                guard try AudioHardwareProcess(id: objectID).isRunningOutput else { return }
-            } catch {
-                // The source may exit between the notification and property read.
-                guard try Self.currentProcessIDs().contains(objectID) else { return }
-                throw error
-            }
-            // Never expand the capture-start set, including on delayed output.
-            let surviving = try Self.currentProcessIDs()
-            var originalIDs: [AudioObjectID] = []
-            for source in sources where surviving.contains(source.audioObjectID) {
-                let process = AudioHardwareProcess(id: source.audioObjectID)
-                do {
-                    guard try process.pid == source.pid else { continue }
-                    originalIDs.append(source.audioObjectID)
-                } catch {
-                    guard try !Self.currentProcessIDs().contains(source.audioObjectID) else { throw error }
-                }
-            }
+            let originalIDs = try survivingSourceIDs()
             guard originalIDs.contains(objectID) else { return }
-            tapDescription.processes = originalIDs
-            try AudioHardwareTap(id: tapID).setDescription(tapDescription)
+            var address = AudioObjectPropertyAddress(
+                mSelector: kAudioProcessPropertyIsRunningOutput,
+                mScope: kAudioObjectPropertyScopeGlobal,
+                mElement: kAudioObjectPropertyElementMain
+            )
+            var running: UInt32 = 0
+            var size = UInt32(MemoryLayout<UInt32>.size)
+            let status = AudioObjectGetPropertyData(objectID, &address, 0, nil, &size, &running)
+            if status == kAudioHardwareBadObjectError,
+               try !Self.currentProcessIDs().contains(objectID) { return }
+            try check(status, "读取 CoreAudio source output 状态")
+            guard size == MemoryLayout<UInt32>.size else {
+                throw RoamerError.message("CoreAudio source output 状态长度无效")
+            }
+            guard running != 0 else { return }
+            try applyTapSources(tapDescription, ids: originalIDs, creating: false)
         } catch {
             recordRuntimeFailure("刷新 CoreAudio Process Tap 失败：\(error)")
         }
@@ -457,7 +536,7 @@ final class CoreAudioProcessTap {
     }
 
     private static func currentProcessIDs() throws -> Set<AudioObjectID> {
-        try Set(AudioHardwareSystem.shared.processes.map(\.id))
+        try Set(SimulatorAudioProcessDiscovery.processObjectIDs())
     }
 
     private func removeSourceOutputListeners() -> [String] {
@@ -504,10 +583,11 @@ final class CoreAudioProcessTap {
             mBitsPerChannel: 16,
             mReserved: 0
         )
+        let fileType = Self.waveFileType(frames: callbackTargetFrameCount, channels: clientFormat.mChannelsPerFrame)
         try check(
             ExtAudioFileCreateWithURL(
                 outputURL as CFURL,
-                kAudioFileWAVEType,
+                fileType,
                 &fileFormat,
                 nil,
                 AudioFileFlags.eraseFile.rawValue,

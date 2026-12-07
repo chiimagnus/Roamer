@@ -165,9 +165,9 @@ enum SimulatorAudioProcessDiscovery {
     }
 
     private static func audioProcessCandidates() throws -> [SimulatorAudioSourceProcess] {
-        let objects = try audioObjectList(selector: kAudioHardwarePropertyProcessObjectList)
-        return try objects.map { objectID in
-            let pid = try readPID(objectID: objectID)
+        let objects = try processObjectIDs()
+        return try objects.compactMap { objectID in
+            guard let pid = try processPID(objectID: objectID) else { return nil }
             return SimulatorAudioSourceProcess(
                 audioObjectID: objectID,
                 pid: pid,
@@ -179,50 +179,40 @@ enum SimulatorAudioProcessDiscovery {
         }
     }
 
-    private static func audioObjectList(
-        selector: AudioObjectPropertySelector
-    ) throws -> [AudioObjectID] {
+    static func processObjectIDs() throws -> [AudioObjectID] {
         var address = AudioObjectPropertyAddress(
-            mSelector: selector,
+            mSelector: kAudioHardwarePropertyProcessObjectList,
             mScope: kAudioObjectPropertyScopeGlobal,
             mElement: kAudioObjectPropertyElementMain
         )
-        var byteCount: UInt32 = 0
-        var status = AudioObjectGetPropertyDataSize(
-            AudioObjectID(kAudioObjectSystemObject),
-            &address,
-            0,
-            nil,
-            &byteCount
-        )
-        guard status == noErr, byteCount % UInt32(MemoryLayout<AudioObjectID>.size) == 0 else {
-            throw RoamerError.message("无法读取 CoreAudio process list size：OSStatus \(status)")
-        }
-        guard byteCount > 0 else { return [] }
-        var objects = [AudioObjectID](
-            repeating: kAudioObjectUnknown,
-            count: Int(byteCount) / MemoryLayout<AudioObjectID>.size
-        )
-        status = objects.withUnsafeMutableBytes { buffer in
-            guard let baseAddress = buffer.baseAddress else {
-                return kAudioHardwareBadObjectError
-            }
-            return AudioObjectGetPropertyData(
-                AudioObjectID(kAudioObjectSystemObject),
-                &address,
-                0,
-                nil,
-                &byteCount,
-                baseAddress
+        let elementSize = UInt32(MemoryLayout<AudioObjectID>.size)
+        // The HAL list can change between querying its size and filling it.
+        for _ in 0..<3 {
+            var byteCount: UInt32 = 0
+            let sizeStatus = AudioObjectGetPropertyDataSize(
+                AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &byteCount
             )
+            guard sizeStatus == noErr, byteCount % elementSize == 0 else {
+                throw RoamerError.message("无法读取 CoreAudio process list size：OSStatus \(sizeStatus)")
+            }
+            guard byteCount > 0 else { return [] }
+            let capacity = byteCount
+            var objects = [AudioObjectID](repeating: kAudioObjectUnknown, count: Int(capacity / elementSize))
+            let status = objects.withUnsafeMutableBytes { buffer in
+                AudioObjectGetPropertyData(
+                    AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &byteCount, buffer.baseAddress!
+                )
+            }
+            if status == kAudioHardwareBadPropertySizeError { continue }
+            guard status == noErr, byteCount <= capacity, byteCount % elementSize == 0 else {
+                throw RoamerError.message("无法读取 CoreAudio process list：OSStatus \(status)")
+            }
+            return Array(objects.prefix(Int(byteCount / elementSize)))
         }
-        guard status == noErr else {
-            throw RoamerError.message("无法读取 CoreAudio process list：OSStatus \(status)")
-        }
-        return objects
+        throw RoamerError.message("CoreAudio process list 持续变化，无法取得完整快照")
     }
 
-    private static func readPID(objectID: AudioObjectID) throws -> pid_t {
+    static func processPID(objectID: AudioObjectID) throws -> pid_t? {
         var address = AudioObjectPropertyAddress(
             mSelector: kAudioProcessPropertyPID,
             mScope: kAudioObjectPropertyScopeGlobal,
@@ -238,6 +228,10 @@ enum SimulatorAudioProcessDiscovery {
             &size,
             &pid
         )
+        if status == kAudioHardwareBadObjectError,
+           try !processObjectIDs().contains(objectID) {
+            return nil
+        }
         guard status == noErr, size == MemoryLayout<pid_t>.size else {
             throw RoamerError.message("读取 CoreAudio process PID 失败：OSStatus \(status)")
         }

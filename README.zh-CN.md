@@ -88,6 +88,19 @@ roamer scene <bundle-id> /tmp/roamer-scene
 roamer record 10 /tmp/roamer-recording
 ```
 
+由 Simulator 原生帧通知触发 framebuffer 采集，先缩放再硬件编码，实时将视频与 Simulator-only PCM
+写入同一个 MOV，不生成中间视频，也不二次编码。默认目标为最大 1080p、30 fps、HEVC。
+如需原始像素尺寸、显示刷新率或保留诊断 WAV，可用以下选项；自定义帧率不得超过显示刷新率：
+
+```bash
+roamer record 10 /tmp/roamer-native --native --keep-raw
+roamer record 10 /tmp/roamer-review --size 1280x720 --fps 24 --bitrate 2000000
+```
+
+可将录制作为后台命令，在 `recording.json` 进入 `recording` 状态后，
+对该 Roamer 进程发送 SIGUSR1 正常提前结束；SIGINT/SIGTERM 表示取消。
+更多选项见 `roamer record --help`。
+
 完整命令语法以 `roamer --help` 为准。
 
 ## Roamer 能控制什么

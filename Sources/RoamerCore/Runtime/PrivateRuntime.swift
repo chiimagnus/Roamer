@@ -247,4 +247,57 @@ final class PrivateRuntime {
         }
         return handle
     }
+    static func objectResult(
+        _ object: AnyObject,
+        selector name: String,
+        owner: String
+    ) throws -> AnyObject {
+        let selector = NSSelectorFromString(name)
+        guard let nsObject = object as? NSObject,
+              nsObject.responds(to: selector) else {
+            throw RoamerError.message("\(owner) 缺少 selector：\(name)")
+        }
+        guard let value = object.perform(selector)?.takeUnretainedValue() as AnyObject? else {
+            throw RoamerError.message("\(owner).\(name) 没有返回对象")
+        }
+        return value
+    }
+
+    static func requireProtocol(
+        _ name: String,
+        methods: [(String, String)]
+    ) throws -> Protocol {
+        guard let runtimeProtocol = NSProtocolFromString(name) else {
+            throw RoamerError.message("Xcode private API 缺少 protocol：\(name)")
+        }
+        for (methodName, expectedEncoding) in methods {
+            let selector = NSSelectorFromString(methodName)
+            let description = protocol_getMethodDescription(
+                runtimeProtocol,
+                selector,
+                true,
+                true
+            )
+            guard description.name != nil,
+                  let types = description.types,
+                  String(cString: types) == expectedEncoding else {
+                let actual = description.types.map { String(cString: $0) } ?? "missing"
+                throw RoamerError.message(
+                    "Xcode private protocol \(name).\(methodName) ABI 不匹配：\(actual)"
+                )
+            }
+        }
+        return runtimeProtocol
+    }
+
+    static func requireConformance(
+        _ object: AnyObject,
+        to runtimeProtocol: Protocol,
+        name: String
+    ) throws {
+        guard let nsObject = object as? NSObject,
+              nsObject.conforms(to: runtimeProtocol) else {
+            throw RoamerError.message("Simulator remote object 不符合 \(name)")
+        }
+    }
 }

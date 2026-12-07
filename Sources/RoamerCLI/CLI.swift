@@ -4,6 +4,17 @@ import RoamerCore
 struct CLI {
     private let simulator = SimulatorService()
 
+    private static let recordUsage = """
+    roamer record <duration-sec> <new-output-dir> [--size WIDTHxHEIGHT] [--fps N]
+                  [--codec hevc|h264] [--bitrate BPS] [--native] [--keep-raw]
+      默认最大 1920x1080、30 fps、HEVC、目标视频码率 4000000 bit/s；不放大源画面。
+      --native 使用原始像素尺寸及显示刷新率；仍实时有损编码，可指定 codec。
+      --fps 不能超过实际 Simulator 显示刷新率；不补帧。
+      --keep-raw 保留原始 PCM WAV；不会生成中间视频。
+      recording.json 进入 recording 后，对本次 roamer 进程发送 SIGUSR1 可正常提前结束。
+      SIGINT/SIGTERM 取消录制。
+    """
+
     func run(arguments: [String]) async throws {
         guard let command = arguments.first else {
             print(Self.help)
@@ -57,11 +68,19 @@ struct CLI {
             }
 
         case "record":
-            try requireCount(rest, 2, usage: "roamer record <duration-sec> <new-output-dir>")
+            if rest == ["--help"] || rest == ["-h"] {
+                print(Self.recordUsage)
+                return
+            }
+            guard rest.count >= 2 else {
+                throw RoamerError.message("用法: \(Self.recordUsage)")
+            }
             let duration = try parseDouble(rest[0], name: "duration-sec")
+            let options = try SimulatorRecordingOptions(arguments: Array(rest.dropFirst(2)))
             print(try await SimulatorRecordingCommand.run(
                 requestedDurationSeconds: duration,
-                outputPath: rest[1]
+                outputPath: rest[1],
+                options: options
             ))
 
         case "screenshot":
@@ -420,7 +439,7 @@ struct CLI {
       roamer status
       roamer audio status
       roamer audio capture <duration-sec> <new-output-dir>
-      roamer record <duration-sec> <new-output-dir> (ready 后 SIGUSR1 正常提前完成)
+      \(recordUsage)
       roamer screenshot [path]
       roamer observe <bundle-id> <new-output-dir> [--debug]
       roamer press <bundle-id> <node-id>
@@ -446,7 +465,7 @@ struct CLI {
     key 支持 Return/Escape/Delete/Tab/Space/方向键、字母、数字，以及 Shift/Control/Option chord。
     audio status 只读取当前 Simulator Input/Output route、effective host device 与可用宿主音频设备，不修改 route。
     audio capture 只采集当前 AVP Simulator 的 output，source set 在开始时冻结；输出目录必须不存在。
-    record 使用 Simulator 原生 framebuffer + 同一套 Simulator-only audio capture 生成 raw video/audio 与最终 A/V；输出目录必须不存在。
+    record 直接读取 Simulator framebuffer、实时硬件编码并与 Simulator-only 音频同步写入 MOV；输出目录必须不存在。
     type 当前只支持已验证的 visionOS English (US) 输入模式下的英文字母、数字和空格；不会自动切换输入法。
     Xcode 27 Apple Vision Pro Simulator 当前不支持 Command modifier。
     crown delta 范围为 -20...20，总相对增量为 delta × 0.05，最终沉浸度由 Simulator 处理。

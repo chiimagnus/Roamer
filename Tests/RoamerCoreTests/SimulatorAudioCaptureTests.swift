@@ -1,3 +1,4 @@
+import AudioToolbox
 import CoreAudio
 import Foundation
 import XCTest
@@ -31,7 +32,7 @@ final class SimulatorAudioCaptureTests: XCTestCase {
             outputEffectiveUID: "output-effective"
         )
         let manifest = SimulatorAudioCapture.Manifest(
-            schemaVersion: 1,
+            schemaVersion: 2,
             state: .completed,
             deviceUDID: "AVP-UDID",
             audioFile: "audio.wav",
@@ -56,7 +57,7 @@ final class SimulatorAudioCaptureTests: XCTestCase {
         let object = try XCTUnwrap(
             JSONSerialization.jsonObject(with: encoder.encode(manifest)) as? [String: Any]
         )
-        XCTAssertEqual(object["schemaVersion"] as? Int, 1)
+        XCTAssertEqual(object["schemaVersion"] as? Int, 2)
         XCTAssertEqual(object["state"] as? String, "completed")
         XCTAssertEqual(object["sourceSetPolicy"] as? String, "capture-start-snapshot")
         XCTAssertEqual(object["audioFile"] as? String, "audio.wav")
@@ -119,6 +120,13 @@ final class SimulatorAudioCaptureTests: XCTestCase {
         )
     }
 
+    func testWaveContainerUsesRF64OnlyBeyondRIFFCapacity() {
+        let boundary = (UInt64(UInt32.max) - 4096) / 4
+        XCTAssertEqual(CoreAudioProcessTap.waveFileType(frames: boundary, channels: 2), kAudioFileWAVEType)
+        XCTAssertEqual(CoreAudioProcessTap.waveFileType(frames: boundary + 1, channels: 2), kAudioFileRF64Type)
+        XCTAssertEqual(CoreAudioProcessTap.waveFileType(frames: UInt64.max, channels: 2), kAudioFileRF64Type)
+    }
+
     @available(macOS 14.2, *)
     func testFirstSampleHostTimeRequiresHostTimeValidFlag() {
         XCTAssertNil(
@@ -163,13 +171,51 @@ final class SimulatorAudioCaptureTests: XCTestCase {
                         frames, target: 48_000, completionRequested: requested
                     )
                 }
-                let expected = frames >= 48_000 || (requested && frames > 0)
+                let expected = frames == 48_000 || (requested && frames > 0 && frames < 48_000)
                 switch result {
                 case .success: XCTAssertTrue(expected, "\(frames), \(requested)")
                 case .failure: XCTAssertFalse(expected, "\(frames), \(requested)")
                 }
             }
         }
+    }
+
+    func testActualHALProcessDiscoveryRetiredObject() throws {
+        let absent = AudioObjectID(kAudioObjectUnknown)
+        XCTAssertFalse(try SimulatorAudioProcessDiscovery.processObjectIDs().contains(absent))
+        XCTAssertNil(try SimulatorAudioProcessDiscovery.processPID(objectID: absent))
+    }
+
+    func testNativeRF64WriterProducesReadablePCM() throws {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("roamer-\(UUID().uuidString).wav")
+        defer { try? FileManager.default.removeItem(at: url) }
+        var format = AudioStreamBasicDescription(
+            mSampleRate: 48_000, mFormatID: kAudioFormatLinearPCM,
+            mFormatFlags: kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked,
+            mBytesPerPacket: 4, mFramesPerPacket: 1, mBytesPerFrame: 4,
+            mChannelsPerFrame: 2, mBitsPerChannel: 16, mReserved: 0
+        )
+        var writer: ExtAudioFileRef?
+        XCTAssertEqual(ExtAudioFileCreateWithURL(url as CFURL, kAudioFileRF64Type,
+            &format, nil, AudioFileFlags.eraseFile.rawValue, &writer), noErr)
+        let file = try XCTUnwrap(writer)
+        var pcm: [Int16] = [1234, -1234]
+        pcm.withUnsafeMutableBytes { bytes in
+            var buffers = AudioBufferList(mNumberBuffers: 1, mBuffers: AudioBuffer(
+                mNumberChannels: 2, mDataByteSize: UInt32(bytes.count), mData: bytes.baseAddress))
+            XCTAssertEqual(ExtAudioFileWrite(file, 1, &buffers), noErr)
+        }
+        XCTAssertEqual(ExtAudioFileDispose(file), noErr)
+        var reader: ExtAudioFileRef?
+        XCTAssertEqual(ExtAudioFileOpenURL(url as CFURL, &reader), noErr)
+        let readFile = try XCTUnwrap(reader)
+        defer { ExtAudioFileDispose(readFile) }
+        var frameCount: Int64 = 0
+        var size = UInt32(MemoryLayout<Int64>.size)
+        XCTAssertEqual(ExtAudioFileGetProperty(readFile, kExtAudioFileProperty_FileLengthFrames,
+            &size, &frameCount), noErr)
+        XCTAssertEqual(frameCount, 1)
     }
 
     func testActualHALRejectsUnknownProcessObject() throws {

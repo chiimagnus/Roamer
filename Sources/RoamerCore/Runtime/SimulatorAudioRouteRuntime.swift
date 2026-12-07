@@ -41,8 +41,8 @@ enum SimulatorAudioRouteRuntime {
     static func read(udid: String) throws -> Snapshot {
         let runtime = try PrivateRuntime()
         let device = try runtime.resolveDevice(udid: udid)
-        let io = try objectResult(device, selector: "io", owner: "SimDevice")
-        let portsValue = try objectResult(io, selector: "ioPorts", owner: "SimDeviceIOClient")
+        let io = try PrivateRuntime.objectResult(device, selector: "io", owner: "SimDevice")
+        let portsValue = try PrivateRuntime.objectResult(io, selector: "ioPorts", owner: "SimDeviceIOClient")
         guard let ports = portsValue as? NSArray else {
             throw RoamerError.message("Simulator audio HostRoute 的 ioPorts 格式无效")
         }
@@ -64,8 +64,8 @@ enum SimulatorAudioRouteRuntime {
             )
         }
 
-        let descriptor = try objectResult(port, selector: "descriptor", owner: "HostRoute port")
-        let routeProtocol = try requireProtocol(
+        let descriptor = try PrivateRuntime.objectResult(port, selector: "descriptor", owner: "HostRoute port")
+        let routeProtocol = try PrivateRuntime.requireProtocol(
             routeProtocolName,
             methods: [
                 ("availableHostDevices", "@16@0:8"),
@@ -75,7 +75,7 @@ enum SimulatorAudioRouteRuntime {
                 ("effectiveDefaultOutputDeviceUID", "@16@0:8"),
             ]
         )
-        try requireConformance(descriptor, to: routeProtocol, name: routeProtocolName)
+        try PrivateRuntime.requireConformance(descriptor, to: routeProtocol, name: routeProtocolName)
         let route = unsafeBitCast(descriptor, to: SimulatorAudioHostRoutableMessaging.self)
 
         let inputSelectionUID = try requiredString(
@@ -95,7 +95,7 @@ enum SimulatorAudioRouteRuntime {
             name: "effectiveDefaultOutputDeviceUID"
         )
 
-        let hostProtocol = try requireProtocol(
+        let hostProtocol = try PrivateRuntime.requireProtocol(
             hostDeviceProtocolName,
             methods: [
                 ("uniqueIdentifier", "@16@0:8"),
@@ -107,7 +107,7 @@ enum SimulatorAudioRouteRuntime {
         )
         let hosts = try route.availableHostDevices.map { value -> HostDevice in
             let hostObject = value as AnyObject
-            try requireConformance(hostObject, to: hostProtocol, name: hostDeviceProtocolName)
+            try PrivateRuntime.requireConformance(hostObject, to: hostProtocol, name: hostDeviceProtocolName)
             let host = unsafeBitCast(hostObject, to: SimulatorAudioHostDeviceMessaging.self)
             let inputChannels = host.inputChannels
             let outputChannels = host.outputChannels
@@ -133,28 +133,12 @@ enum SimulatorAudioRouteRuntime {
         )
     }
 
-    private static func objectResult(
-        _ object: AnyObject,
-        selector name: String,
-        owner: String
-    ) throws -> AnyObject {
-        let selector = NSSelectorFromString(name)
-        guard let nsObject = object as? NSObject,
-              nsObject.responds(to: selector) else {
-            throw RoamerError.message("\(owner) 缺少 selector：\(name)")
-        }
-        guard let value = object.perform(selector)?.takeUnretainedValue() as AnyObject? else {
-            throw RoamerError.message("\(owner).\(name) 没有返回对象")
-        }
-        return value
-    }
-
     private static func optionalStringResult(
         _ object: AnyObject,
         selector name: String,
         owner: String
     ) throws -> String? {
-        let value = try objectResult(object, selector: name, owner: owner)
+        let value = try PrivateRuntime.objectResult(object, selector: name, owner: owner)
         guard let string = value as? NSString else {
             throw RoamerError.message("\(owner).\(name) 返回的不是字符串")
         }
@@ -168,41 +152,5 @@ enum SimulatorAudioRouteRuntime {
         return value as String
     }
 
-    private static func requireProtocol(
-        _ name: String,
-        methods: [(String, String)]
-    ) throws -> Protocol {
-        guard let runtimeProtocol = NSProtocolFromString(name) else {
-            throw RoamerError.message("Xcode private API 缺少 protocol：\(name)")
-        }
-        for (methodName, expectedEncoding) in methods {
-            let selector = NSSelectorFromString(methodName)
-            let description = protocol_getMethodDescription(
-                runtimeProtocol,
-                selector,
-                true,
-                true
-            )
-            guard description.name != nil,
-                  let types = description.types,
-                  String(cString: types) == expectedEncoding else {
-                let actual = description.types.map { String(cString: $0) } ?? "missing"
-                throw RoamerError.message(
-                    "Xcode private protocol \(name).\(methodName) ABI 不匹配：\(actual)"
-                )
-            }
-        }
-        return runtimeProtocol
-    }
 
-    private static func requireConformance(
-        _ object: AnyObject,
-        to runtimeProtocol: Protocol,
-        name: String
-    ) throws {
-        guard let nsObject = object as? NSObject,
-              nsObject.conforms(to: runtimeProtocol) else {
-            throw RoamerError.message("Simulator audio remote object 不符合 \(name)")
-        }
-    }
 }

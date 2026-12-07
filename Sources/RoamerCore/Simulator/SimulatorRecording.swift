@@ -1,100 +1,85 @@
 import CoreAudio
+import CoreMedia
 import Darwin
 import Foundation
 
 final class SimulatorRecording: @unchecked Sendable {
     enum State: String, Codable, Sendable {
-        case preparing
-        case recording
-        case completed
-        case failed
+        case preparing, recording, finalizing, completed, failed
     }
 
     enum CompletionReason: String, Codable, Sendable {
-        case durationReached
-        case requestedCompletion
+        case durationReached, requestedCompletion
     }
 
-    private enum CapturePhase {
-        case preparing, capturing, finishing, finished
-    }
+    private enum Phase { case preparing, capturing, finishing, finished }
 
     struct Manifest: Codable, Equatable, Sendable {
         let schemaVersion: Int
         let state: State
         let deviceUDID: String
         let requestedDurationSeconds: Double
-        let rawVideoFile: String
-        let rawAudioFile: String
-        let audioManifestFile: String
-        let finalRecordingFile: String
-        let videoProcessPID: Int32?
-        let videoReadyHostTime: UInt64?
-        let videoReadyHostTimeNanos: UInt64?
+        let recordingProcessPID: Int32
+        let options: SimulatorRecordingOptions
+        let sourceFramebuffer: SimulatorFramebufferRuntime.Format?
+        let targetFramesPerSecond: Int?
+        let targetVideoBitRate: Int?
+        let audioManifestFile: String?
+        let rawAudioFile: String?
+        let finalRecordingFile: String?
+        let partialRecordingFile: String?
+        let finalVideo: SimulatorRecordedMedia.VideoInfo?
+        let finalRecordingBytes: Int?
+        let finalDurationSeconds: Double?
         let audioFirstSampleHostTime: UInt64?
         let audioFirstSampleHostTimeNanos: UInt64?
-        let videoTrimStartSeconds: Double?
-        let rawVideoDurationSeconds: Double?
-        let rawAudioDurationSeconds: Double?
-        let finalDurationSeconds: Double?
+        let statistics: SimulatorLiveMovie.Statistics?
         let completionReason: CompletionReason?
         let startedAt: Date
         let finishedAt: Date?
         let failure: String?
     }
 
-    private static let rawVideoFilename = "video.mov"
-    private static let rawAudioFilename = "audio.wav"
-    private static let audioManifestFilename = "audio.json"
-    private static let finalRecordingFilename = "recording.mov"
-    private static let manifestFilename = "recording.json"
-
     private let device: SimulatorDevice
     private let requestedDurationSeconds: Double
-    private let outputDirectory: URL
-    private let manifestURL: URL
-    private let videoURL: URL
-    private let audioURL: URL
-    private let finalURL: URL
+    private let options: SimulatorRecordingOptions
+    private let directory: URL
     private let startedAt = Date()
-    private let interruptionLock = NSLock()
+    private let lock = NSLock()
 
-    private var videoCapture: VideoCapture?
-    private var audioCapture: SimulatorAudioCapture?
-    private var muxer: SimulatorRecordingMuxer?
-    private var interruptionRequested = false
-    private var finalized = false
-    private var phase: CapturePhase = .preparing
+    private var phase = Phase.preparing
+    private var interrupted = false
     private var captureFailure: String?
+    private var audioCapture: SimulatorAudioCapture?
+    private var movie: SimulatorLiveMovie?
+
+    // State below is owned by run(), not by the signal queue.
+    private var source: SimulatorFramebufferRuntime.Format?
+    private var targetFPS: Int?
+    private var targetBitRate: Int?
+    private var audioReady: SimulatorAudioCapture.Ready?
+    private var statistics: SimulatorLiveMovie.Statistics?
+    private var finalInfo: SimulatorRecordedMedia.MediaInfo?
     private var completionReason: CompletionReason?
 
-    private var videoReady: VideoCapture.Ready?
-    private var audioReady: SimulatorAudioCapture.Ready?
-    private var videoInfo: SimulatorRecordingMuxer.MediaInfo?
-    private var audioInfo: SimulatorRecordingMuxer.MediaInfo?
-    private var finalInfo: SimulatorRecordingMuxer.MediaInfo?
-    private var videoTrimStartSeconds: Double?
-
-    init(
-        device: SimulatorDevice,
-        requestedDurationSeconds: Double,
-        outputDirectory: URL
-    ) throws {
-        guard requestedDurationSeconds.isFinite, requestedDurationSeconds > 0 else {
-            throw RoamerError.message("duration-sec 必须是大于 0 的有限秒数")
-        }
+    init(device: SimulatorDevice, requestedDurationSeconds: Double,
+         outputDirectory: URL, options: SimulatorRecordingOptions) throws {
+        try Self.validateDuration(requestedDurationSeconds)
         self.device = device
         self.requestedDurationSeconds = requestedDurationSeconds
-        self.outputDirectory = outputDirectory
-        manifestURL = outputDirectory.appendingPathComponent(Self.manifestFilename)
-        videoURL = outputDirectory.appendingPathComponent(Self.rawVideoFilename)
-        audioURL = outputDirectory.appendingPathComponent(Self.rawAudioFilename)
-        finalURL = outputDirectory.appendingPathComponent(Self.finalRecordingFilename)
+        directory = outputDirectory
+        self.options = options
+    }
 
-        for url in [manifestURL, videoURL, audioURL, finalURL] {
-            guard !FileManager.default.fileExists(atPath: url.path) else {
-                throw RoamerError.message("recording 输出文件已存在：\(url.path)")
-            }
+    var manifestPath: String { directory.appendingPathComponent("recording.json").path }
+
+    private var partialURL: URL { directory.appendingPathComponent("recording.partial.mov") }
+    private var finalURL: URL { directory.appendingPathComponent("recording.mov") }
+
+    static func validateDuration(_ seconds: Double) throws {
+        guard seconds.isFinite, seconds >= 0.000_000_001,
+              seconds < Double(Int64.max) / 1_000_000_000 else {
+            throw RoamerError.message("duration-sec 超出可表示的录制时间范围")
         }
     }
 
@@ -107,507 +92,189 @@ final class SimulatorRecording: @unchecked Sendable {
     }
 
     private func capture() async throws -> Manifest {
-        try writeManifest(state: .preparing)
-
+        _ = try write(state: .preparing)
         do {
             try checkInterruption()
-            let videoCapture = try VideoCapture(
-                udid: device.udid,
-                outputURL: videoURL,
-                onUnexpectedExit: { [weak self] reason in
-                    self?.failCapture(reason)
-                }
+            let framebuffer = try SimulatorFramebufferRuntime(device: device)
+            source = framebuffer.format
+            let snapshot = try SimulatorFramebufferSnapshot(
+                surface: framebuffer.surface, format: framebuffer.format, options: options
             )
-            let interruptVideo = interruptionLock.withLock {
-                self.videoCapture = videoCapture
-                return interruptionRequested
-            }
-            if interruptVideo {
-                videoCapture.requestInterruption()
-            }
-
-            videoReady = try videoCapture.start()
-            try checkInterruption()
-
-            let audioCapture = try SimulatorAudioCapture(
-                device: device,
-                requestedDurationSeconds: requestedDurationSeconds,
-                outputDirectory: outputDirectory
+            targetFPS = snapshot.framesPerSecond
+            targetBitRate = snapshot.averageBitRate
+            let movie = SimulatorLiveMovie(
+                snapshot: snapshot, options: options, duration: requestedDurationSeconds,
+                outputURL: partialURL, sourceCheck: { try framebuffer.verifyIdentity() },
+                onFailure: { [weak self] reason in self?.failCapture(reason) }
             )
-            let interruptAudio = interruptionLock.withLock {
-                self.audioCapture = audioCapture
-                return interruptionRequested
-            }
-            if interruptAudio {
-                audioCapture.requestInterruption()
-            }
-
-            audioReady = try audioCapture.start()
-            guard let videoReady, let audioReady else {
-                throw RoamerError.message("A/V recording ready 状态不完整")
-            }
-            videoTrimStartSeconds = try Self.videoTrimStartSeconds(
-                videoReadyHostTime: videoReady.hostTime,
-                audioFirstSampleHostTime: audioReady.firstSampleHostTime
+            let audio = try SimulatorAudioCapture(
+                device: device, requestedDurationSeconds: requestedDurationSeconds,
+                outputDirectory: directory, movie: movie
             )
-            try interruptionLock.withLock {
+            try lock.withLock {
+                try checkInterruptionLocked()
+                self.movie = movie
+                audioCapture = audio
+            }
+            try framebuffer.startFrames(on: movie.frameQueue, frame: { [weak movie] in
+                movie?.frameArrived()
+            }, invalidated: { [weak movie] reason in
+                movie?.fail(RoamerError.message(reason))
+            })
+            defer { framebuffer.stopFrames() }
+            audioReady = try audio.start()
+            try movie.waitReady()
+            try lock.withLock {
                 try checkInterruptionLocked()
                 phase = .capturing
-                try writeManifest(state: .recording)
+                _ = try write(state: .recording)
             }
-
-            let capturedAudio = try audioCapture.waitUntilComplete()
-            try interruptionLock.withLock {
+            let captured = try audio.waitUntilComplete()
+            framebuffer.stopFrames()
+            try lock.withLock {
+                try checkInterruptionLocked()
                 phase = .finishing
-                try checkInterruptionLocked()
             }
-            try videoCapture.stop()
-            try checkInterruption()
-
-            guard let capturedSeconds = capturedAudio.actualDurationSeconds,
-                  capturedSeconds.isFinite, capturedSeconds > 0 else {
-                throw RoamerError.message("没有有效的实际录制音频时间窗")
+            guard let frames = captured.frameCount, frames > 0, frames <= UInt64(Int64.max),
+                  let rate = captured.format?.sampleRate, rate > 0, rate <= Double(Int32.max),
+                  rate.rounded() == rate else {
+                throw RoamerError.message("录制缺少实际 PCM 样本时间窗")
             }
-            let duration = min(requestedDurationSeconds, capturedSeconds)
-            completionReason = capturedSeconds < requestedDurationSeconds
-                ? .requestedCompletion : .durationReached
-
-            videoInfo = try await SimulatorRecordingMuxer.inspect(videoURL)
-            audioInfo = try await SimulatorRecordingMuxer.inspect(audioURL)
-            guard let videoTrimStartSeconds else {
-                throw RoamerError.message("缺少 video trim start")
-            }
-
-            let muxer = SimulatorRecordingMuxer()
-            let interruptMux = interruptionLock.withLock {
-                self.muxer = muxer
-                return interruptionRequested
-            }
-            if interruptMux {
-                muxer.requestInterruption()
-            }
-            try checkInterruption()
-
-            finalInfo = try await muxer.mux(
-                videoURL: videoURL,
-                audioURL: audioURL,
-                outputURL: finalURL,
-                videoTrimStartSeconds: videoTrimStartSeconds,
-                durationSeconds: duration
+            let target = try CoreAudioProcessTap.targetFrameCount(
+                durationSeconds: requestedDurationSeconds, sampleRate: rate
             )
-
-            return try interruptionLock.withLock {
+            completionReason = frames < target ? .requestedCompletion : .durationReached
+            let end = CMTime(value: Int64(frames), timescale: Int32(rate))
+            statistics = try await movie.finish(atFrameCount: frames)
+            let info = try await SimulatorRecordedMedia.validate(
+                partialURL, duration: end, targetFramesPerSecond: snapshot.framesPerSecond
+            )
+            guard info.video?.width == snapshot.width, info.video?.height == snapshot.height,
+                  info.video?.codec == (options.codec == .hevc ? "hvc1" : "avc1") else {
+                throw RoamerError.message("实际成片不符合目标视频格式")
+            }
+            try checkInterruption()
+            return try lock.withLock {
                 try checkInterruptionLocked()
-                let manifest = makeManifest(state: .completed, failure: nil)
-                try write(manifest)
-                finalized = true
+                try audio.releaseReceiptSpace()
+                try FileManager.default.moveItem(at: partialURL, to: finalURL)
+                finalInfo = info
+                _ = try write(state: .finalizing)
+                if !options.keepRaw {
+                    try SimulatorAudioCapture.retireRawAudio(in: directory, manifest: captured)
+                }
+                let manifest = try write(state: .completed)
                 phase = .finished
                 return manifest
             }
         } catch {
-            let primary = interruptionLock.withLock {
+            let primary = lock.withLock {
                 phase = .finishing
                 return captureFailure ?? String(describing: error)
             }
-            let cleanupFailures = cleanupOwnedResources()
-            let failure = ([primary] + cleanupFailures).joined(separator: "；")
+            var failures = [primary]
             do {
-                try await markFailed(failure)
+                _ = try audioCapture?.stop(failure: primary)
+            } catch {
+                failures.append(String(describing: error))
+            }
+            movie?.cancel()
+            do {
+                try audioCapture?.releaseReceiptSpace()
+            } catch {
+                failures.append("释放清单预留空间失败：\(error)")
+            }
+            let failure = failures.joined(separator: "；")
+            do {
+                _ = try write(state: .failed, failure: failure)
             } catch {
                 throw RoamerError.message("\(failure)；写入录制失败清单：\(error)")
             }
+            lock.withLock { phase = .finished }
             throw RoamerError.message(failure)
         }
     }
 
     func requestCompletion() {
-        let (owner, tooEarly) = interruptionLock.withLock {
+        let (owner, tooEarly) = lock.withLock {
             switch phase {
             case .preparing: return (nil as SimulatorAudioCapture?, true)
             case .capturing: return (audioCapture, false)
             case .finishing, .finished: return (nil, false)
             }
         }
-        if tooEarly {
-            failCapture("录制尚未 ready，不能正常完成")
-        } else {
-            owner?.requestCompletion()
-        }
-    }
-
-    private func failCapture(_ reason: String) {
-        interruptionLock.withLock {
-            if captureFailure == nil { captureFailure = reason }
-        }
-        requestInterruption()
+        if tooEarly { failCapture("录制尚未 ready，不能正常完成") }
+        else { owner?.requestCompletion() }
     }
 
     func requestInterruption() {
-        let owners = interruptionLock.withLock {
+        let owners = lock.withLock {
             guard phase != .finished else {
-                return (nil as SimulatorAudioCapture?, nil as VideoCapture?, nil as SimulatorRecordingMuxer?)
+                return (nil as SimulatorAudioCapture?, nil as SimulatorLiveMovie?)
             }
-            interruptionRequested = true
-            return (audioCapture, videoCapture, muxer)
+            interrupted = true
+            return (audioCapture, movie)
         }
-
         owners.0?.requestInterruption()
         owners.1?.requestInterruption()
-        owners.2?.requestInterruption()
     }
 
-    static func videoTrimStartSeconds(
-        videoReadyHostTime: UInt64,
-        audioFirstSampleHostTime: UInt64
-    ) throws -> Double {
-        guard audioFirstSampleHostTime >= videoReadyHostTime else {
-            throw RoamerError.message(
-                "audio first sample 早于 video ready，无法建立同步时间窗"
-            )
-        }
-        let delta = audioFirstSampleHostTime - videoReadyHostTime
-        return Double(AudioConvertHostTimeToNanos(delta)) / 1_000_000_000
-    }
-
-    var manifestPath: String {
-        manifestURL.path
+    private func failCapture(_ reason: String) {
+        lock.withLock { if captureFailure == nil { captureFailure = reason } }
+        requestInterruption()
     }
 
     private func checkInterruption() throws {
-        try interruptionLock.withLock { try checkInterruptionLocked() }
+        try lock.withLock { try checkInterruptionLocked() }
     }
 
     private func checkInterruptionLocked() throws {
         if let captureFailure { throw RoamerError.message(captureFailure) }
-        if interruptionRequested || Task.isCancelled {
-            throw RoamerError.message("Simulator recording 已被中断")
-        }
+        if interrupted || Task.isCancelled { throw RoamerError.message("Simulator recording 已被中断") }
     }
 
-    private func cleanupOwnedResources() -> [String] {
-        var failures: [String] = []
-        muxer?.requestInterruption()
-
-        if let audioCapture {
-            do {
-                _ = try audioCapture.stop(failure: "Simulator recording 提前结束")
-            } catch {
-                failures.append("audio: \(error)")
-            }
-        }
-
-        videoCapture?.requestInterruption()
-        if let videoCapture {
-            do {
-                try videoCapture.stop()
-            } catch {
-                failures.append("video: \(error)")
-            }
-        }
-        return failures
+    private func existing(_ name: String) -> String? {
+        FileManager.default.fileExists(atPath: directory.appendingPathComponent(name).path) ? name : nil
     }
 
-    private func markFailed(_ failure: String) async throws {
-        guard !finalized else { return }
-        if videoInfo == nil {
-            videoInfo = try? await SimulatorRecordingMuxer.inspect(videoURL)
-        }
-        if audioInfo == nil {
-            audioInfo = try? await SimulatorRecordingMuxer.inspect(audioURL)
-        }
-        try write(makeManifest(state: .failed, failure: failure))
-        finalized = true
-        interruptionLock.withLock { phase = .finished }
-    }
-
-    private func writeManifest(state: State) throws {
-        try write(makeManifest(state: state, failure: nil))
-    }
-
-    private func makeManifest(state: State, failure: String?) -> Manifest {
-        Manifest(
-            schemaVersion: 1,
-            state: state,
-            deviceUDID: device.udid,
-            requestedDurationSeconds: requestedDurationSeconds,
-            rawVideoFile: Self.rawVideoFilename,
-            rawAudioFile: Self.rawAudioFilename,
-            audioManifestFile: Self.audioManifestFilename,
-            finalRecordingFile: Self.finalRecordingFilename,
-            videoProcessPID: videoReady?.pid,
-            videoReadyHostTime: videoReady?.hostTime,
-            videoReadyHostTimeNanos: videoReady.map {
-                AudioConvertHostTimeToNanos($0.hostTime)
-            },
+    @discardableResult
+    private func write(state: State, failure: String? = nil) throws -> Manifest {
+        let manifest = Manifest(
+            schemaVersion: 3, state: state, deviceUDID: device.udid,
+            requestedDurationSeconds: requestedDurationSeconds, recordingProcessPID: getpid(),
+            options: options, sourceFramebuffer: source, targetFramesPerSecond: targetFPS,
+            targetVideoBitRate: targetBitRate, audioManifestFile: existing("audio.json"),
+            rawAudioFile: existing("audio.wav"), finalRecordingFile: finalInfo == nil ? nil : existing("recording.mov"),
+            partialRecordingFile: existing("recording.partial.mov"), finalVideo: finalInfo?.video,
+            finalRecordingBytes: finalInfo?.fileBytes, finalDurationSeconds: finalInfo?.durationSeconds,
             audioFirstSampleHostTime: audioReady?.firstSampleHostTime,
             audioFirstSampleHostTimeNanos: audioReady?.firstSampleHostTimeNanos,
-            videoTrimStartSeconds: videoTrimStartSeconds,
-            rawVideoDurationSeconds: videoInfo?.durationSeconds,
-            rawAudioDurationSeconds: audioInfo?.durationSeconds,
-            finalDurationSeconds: finalInfo?.durationSeconds,
-            completionReason: state == .completed ? completionReason : nil,
+            statistics: statistics, completionReason: finalInfo == nil ? nil : completionReason,
             startedAt: startedAt,
-            finishedAt: state == .completed || state == .failed ? Date() : nil,
-            failure: failure
+            finishedAt: state == .completed || state == .failed ? Date() : nil, failure: failure
         )
-    }
-
-    private func write(_ manifest: Manifest) throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
-        try encoder.encode(manifest).write(to: manifestURL, options: .atomic)
-    }
-}
-
-private final class VideoCapture: @unchecked Sendable {
-    struct Ready: Equatable, Sendable {
-        let pid: Int32
-        let hostTime: UInt64
-    }
-
-    private static let marker = Data("Recording started".utf8)
-    private static let startupTimeout: DispatchTimeInterval = .seconds(15)
-    private static let terminationTimeout: DispatchTimeInterval = .seconds(15)
-    private static let readerTimeout: DispatchTimeInterval = .seconds(5)
-    private static let stderrTailLimit = 8_192
-
-    private let udid: String
-    private let outputURL: URL
-    private let onUnexpectedExit: @Sendable (String) -> Void
-    private let lock = NSLock()
-    private let readySemaphore = DispatchSemaphore(value: 0)
-    private let exitSemaphore = DispatchSemaphore(value: 0)
-    private let readerSemaphore = DispatchSemaphore(value: 0)
-    private let readerQueue = DispatchQueue(label: "roamer.record.video.stderr")
-
-    private var process: Process?
-    private var pipe: Pipe?
-    private var markerSeen = false
-    private var readyHostTime: UInt64?
-    private var readerFinished = false
-    private var processFinished = false
-    private var stopSignalSent = false
-    private var interruptionRequested = false
-    private var stderrTail = Data()
-    private var readerError: String?
-
-    init(
-        udid: String, outputURL: URL,
-        onUnexpectedExit: @escaping @Sendable (String) -> Void
-    ) throws {
-        guard !udid.isEmpty else {
-            throw RoamerError.message("recordVideo Simulator UDID 不能为空")
-        }
-        guard !FileManager.default.fileExists(atPath: outputURL.path) else {
-            throw RoamerError.message("raw video 已存在：\(outputURL.path)")
-        }
-        self.udid = udid
-        self.outputURL = outputURL
-        self.onUnexpectedExit = onUnexpectedExit
-    }
-
-    func start() throws -> Ready {
-        let process = Process()
-        let pipe = Pipe()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
-        process.arguments = [
-            "simctl", "io", udid, "recordVideo",
-            "--codec=h264",
-            outputURL.path,
-        ]
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = pipe
-        process.terminationHandler = { [weak self] process in
-            self?.finishProcess(status: process.terminationStatus)
-        }
-
-        do {
-            try process.run()
-        } catch {
-            throw RoamerError.message("无法启动 simctl recordVideo：\(error)")
-        }
-
-        lock.lock()
-        self.process = process
-        self.pipe = pipe
-        let interruptNow = interruptionRequested
-        lock.unlock()
-
-        startReader(pipe.fileHandleForReading.fileDescriptor)
-        if interruptNow {
-            requestInterruption()
-        }
-
-        guard readySemaphore.wait(timeout: .now() + Self.startupTimeout) == .success else {
-            requestInterruption()
-            throw RoamerError.message("等待 simctl recordVideo 的 Recording started 超时")
-        }
-
-        lock.lock()
-        let markerSeen = self.markerSeen
-        let hostTime = readyHostTime
-        let readerError = self.readerError
-        let tail = String(decoding: stderrTail, as: UTF8.self)
-        lock.unlock()
-
-        if let readerError {
-            throw RoamerError.message("读取 simctl recordVideo stderr 失败：\(readerError)")
-        }
-        guard markerSeen, let hostTime else {
-            throw RoamerError.message(
-                "simctl recordVideo 未进入 recording：\(tail)"
-            )
-        }
-        return Ready(pid: process.processIdentifier, hostTime: hostTime)
-    }
-
-    func requestInterruption() {
-        lock.lock()
-        interruptionRequested = true
-        guard let process, process.isRunning, !stopSignalSent else {
-            lock.unlock()
-            return
-        }
-        stopSignalSent = true
-        let pid = process.processIdentifier
-        lock.unlock()
-        kill(pid, SIGINT)
-    }
-
-    func stop() throws {
-        requestInterruption()
-
-        lock.lock()
-        let alreadyFinished = processFinished
-        let process = self.process
-        lock.unlock()
-        // Process.run can fail before any child is owned.
-        guard let process else { return }
-
-        if !alreadyFinished {
-            guard exitSemaphore.wait(timeout: .now() + Self.terminationTimeout) == .success else {
-                if process.isRunning {
-                    kill(process.processIdentifier, SIGKILL)
-                }
-                _ = exitSemaphore.wait(timeout: .now() + .seconds(3))
-                throw RoamerError.message("simctl recordVideo 在 SIGINT 后没有及时退出")
-            }
-        }
-
-        lock.lock()
-        let readerAlreadyFinished = readerFinished
-        lock.unlock()
-        if !readerAlreadyFinished,
-           readerSemaphore.wait(timeout: .now() + Self.readerTimeout) != .success {
-            pipe?.fileHandleForReading.closeFile()
-            throw RoamerError.message("simctl recordVideo stderr reader 没有结束")
-        }
-
-        guard lock.withLock({ stopSignalSent }) else {
-            throw RoamerError.message("simctl recordVideo 未经正常停止就已退出")
-        }
-        guard process.terminationStatus == 0 else {
-            throw RoamerError.message(
-                "simctl recordVideo 退出码 \(process.terminationStatus)：\(stderrText)"
-            )
-        }
-        if let readerError {
-            throw RoamerError.message("读取 simctl recordVideo stderr 失败：\(readerError)")
-        }
-        guard FileManager.default.fileExists(atPath: outputURL.path) else {
-            throw RoamerError.message("simctl recordVideo 没有生成 raw video")
-        }
-    }
-
-    private var stderrText: String {
-        lock.lock()
-        defer { lock.unlock() }
-        return String(decoding: stderrTail, as: UTF8.self)
-    }
-
-    private func startReader(_ descriptor: Int32) {
-        readerQueue.async { [self] in
-            var buffer = [UInt8](repeating: 0, count: 4_096)
-            while true {
-                let count = Darwin.read(descriptor, &buffer, buffer.count)
-                if count > 0 {
-                    ingest(Data(buffer.prefix(count)))
-                    continue
-                }
-                if count == 0 {
-                    finishReader(error: nil)
-                    return
-                }
-                if errno == EINTR {
-                    continue
-                }
-                finishReader(error: String(cString: strerror(errno)))
-                return
-            }
-        }
-    }
-
-    private func ingest(_ data: Data) {
-        lock.lock()
-        stderrTail.append(data)
-        if stderrTail.count > Self.stderrTailLimit {
-            stderrTail.removeFirst(stderrTail.count - Self.stderrTailLimit)
-        }
-        let newlyReady = !markerSeen && stderrTail.range(of: Self.marker) != nil
-        if newlyReady {
-            markerSeen = true
-            readyHostTime = AudioGetCurrentHostTime()
-        }
-        lock.unlock()
-        if newlyReady {
-            readySemaphore.signal()
-        }
-    }
-
-    private func finishReader(error: String?) {
-        lock.lock()
-        readerError = error
-        readerFinished = true
-        let shouldWakeReady = !markerSeen
-        let unexpectedReadError = !stopSignalSent ? error : nil
-        lock.unlock()
-        if shouldWakeReady {
-            readySemaphore.signal()
-        }
-        readerSemaphore.signal()
-        if let unexpectedReadError {
-            onUnexpectedExit("simctl recordVideo stderr 读取失败：\(unexpectedReadError)")
-        }
-    }
-
-    private func finishProcess(status: Int32) {
-        let unexpected = lock.withLock {
-            processFinished = true
-            return !stopSignalSent
-        }
-        exitSemaphore.signal()
-        if unexpected {
-            onUnexpectedExit("simctl recordVideo 提前退出（\(status)）")
-            readySemaphore.signal()
-        }
+        try encoder.encode(manifest).write(to: URL(fileURLWithPath: manifestPath), options: .atomic)
+        return manifest
     }
 }
 
 package enum SimulatorRecordingCommand {
     package static func run(
         requestedDurationSeconds: Double,
-        outputPath: String
+        outputPath: String,
+        options: SimulatorRecordingOptions
     ) async throws -> String {
-        guard requestedDurationSeconds.isFinite, requestedDurationSeconds > 0 else {
-            throw RoamerError.message("duration-sec 必须是大于 0 的有限秒数")
-        }
-        let device = try SimulatorService().bootedAVP()
+        try SimulatorRecording.validateDuration(requestedDurationSeconds)
+        let device = try SimulatorService().bootedAVP(showDefaultIndicator: false)
         let directory = try NewOutputDirectory.create(path: outputPath)
         let recording = try SimulatorRecording(
             device: device,
             requestedDurationSeconds: requestedDurationSeconds,
-            outputDirectory: directory
+            outputDirectory: directory,
+            options: options
         )
 
         let signalQueue = DispatchQueue(label: "roamer.record.interruption")

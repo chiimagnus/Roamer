@@ -1,0 +1,100 @@
+{
+  "actualDurationSeconds" : 1.5146666666666666,
+  "audioFile" : "audio.wav",
+  "deviceUDID" : "70950FE2-265B-42FB-AB97-34BDFB81BFD0",
+  "failure" : "Simulator 音频采集已被中断",
+  "finishedAt" : "2026-12-06T19:11:41Z",
+  "firstSampleAt" : "2026-12-06T19:11:39Z",
+  "firstSampleHostTime" : 6593639731158,
+  "firstSampleHostTimeNanos" : 274734988798250,
+  "format" : {
+    "bitsPerChannel" : 32,
+    "bytesPerFrame" : 8,
+    "bytesPerPacket" : 8,
+    "channels" : 2,
+    "formatFlags" : 9,
+    "formatID" : 1819304813,
+    "framesPerPacket" : 1,
+    "sampleRate" : 48000
+  },
+  "frameCount" : 72704,
+  "requestedDurationSeconds" : 12,
+  "routeAfter" : {
+    "inputEffectiveUID" : "BuiltInMicrophoneDevice",
+    "inputSelectionUID" : "__sim__hostUseSystemDefaultDeviceUID",
+    "outputEffectiveUID" : "BuiltInSpeakerDevice",
+    "outputSelectionUID" : "__sim__hostUseSystemDefaultDeviceUID"
+  },
+  "routeBefore" : {
+    "inputEffectiveUID" : "BuiltInMicrophoneDevice",
+    "inputSelectionUID" : "__sim__hostUseSystemDefaultDeviceUID",
+    "outputEffectiveUID" : "BuiltInSpeakerDevice",
+    "outputSelectionUID" : "__sim__hostUseSystemDefaultDeviceUID"
+  },
+  "schemaVersion" : 2,
+  "sourceSetPolicy" : "capture-start-snapshot",
+  "sources" : [
+    {
+      "audioObjectID" : 129,
+      "bundleID" : "com.apple.PointerUI.pointeruid",
+      "pid" : 4907
+    },
+    {
+      "audioObjectID" : 130,
+      "bundleID" : "com.chiimagnus.HappyPianistAVP",
+      "pid" : 19638
+    },
+    {
+      "audioObjectID" : 116,
+      "bundleID" : "com.apple.SurfBoard",
+      "pid" : 23068
+    },
+    {
+      "audioObjectID" : 115,
+      "bundleID" : "com.apple.backboardd",
+      "pid" : 23090
+    },
+    {
+      "audioObjectID" : 117,
+      "bundleID" : "com.apple.RealityEnvironment",
+      "pid" : 23263
+    },
+    {
+      "audioObjectID" : 118,
+      "bundleID" : "com.apple.RealityNotifications",
+      "pid" : 23266
+    },
+    {
+      "audioObjectID" : 121,
+      "bundleID" : "com.apple.RealityHUD",
+      "pid" : 23267
+    },
+    {
+      "audioObjectID" : 120,
+      "bundleID" : "com.apple.RealityKeyboard",
+      "pid" : 23269
+    },
+    {
+      "audioObjectID" : 119,
+      "bundleID" : "com.apple.RealityChrome",
+      "pid" : 23270
+    },
+    {
+      "audioObjectID" : 122,
+      "bundleID" : "com.apple.RealityLauncher",
+      "pid" : 23281
+    },
+    {
+      "audioObjectID" : 123,
+      "bundleID" : "com.apple.RealityWidgets",
+      "pid" : 24862
+    },
+    {
+      "audioObjectID" : 124,
+      "bundleID" : "com.apple.mobilecal",
+      "pid" : 27126
+    }
+  ],
+  "startedAt" : "2026-12-06T19:11:39Z",
+  "state" : "failed"
+}

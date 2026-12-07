@@ -185,7 +185,7 @@ package struct SimulatorService: Sendable {
         )
     }
 
-    private func bootIdentifier(for device: SimulatorDevice) throws -> String {
+    func bootIdentifier(for device: SimulatorDevice) throws -> String {
         let bootstrapPath = URL(fileURLWithPath: device.dataPath)
             .appendingPathComponent("var/run/launchd_bootstrap.plist")
             .path

@@ -1,0 +1,32 @@
+{
+  "audioFirstSampleHostTime" : 6593639731158,
+  "audioFirstSampleHostTimeNanos" : 274734988798250,
+  "audioManifestFile" : "audio.json",
+  "deviceUDID" : "70950FE2-265B-42FB-AB97-34BDFB81BFD0",
+  "failure" : "Simulator 音频采集已被中断",
+  "finishedAt" : "2026-12-06T19:11:41Z",
+  "options" : {
+    "averageBitRate" : 2000000,
+    "codec" : "h264",
+    "framesPerSecond" : 24,
+    "keepRaw" : false,
+    "maximumHeight" : 720,
+    "maximumWidth" : 1280,
+    "native" : false
+  },
+  "rawAudioFile" : "audio.wav",
+  "recordingProcessPID" : 52744,
+  "requestedDurationSeconds" : 12,
+  "schemaVersion" : 3,
+  "sourceFramebuffer" : {
+    "colorPrimaries" : "P3_D65",
+    "height" : 2160,
+    "refreshRate" : 60,
+    "transferFunction" : "IEC_sRGB",
+    "width" : 3840
+  },
+  "startedAt" : "2026-12-06T19:11:39Z",
+  "state" : "failed",
+  "targetFramesPerSecond" : 24,
+  "targetVideoBitRate" : 2000000
+}
