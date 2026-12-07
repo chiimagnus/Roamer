@@ -2,7 +2,6 @@ import AudioToolbox
 import CoreAudio
 import Foundation
 
-@available(macOS 14.2, *)
 final class CoreAudioProcessTap {
     struct StreamFormat: Codable, Equatable, Sendable {
         let sampleRate: Double
@@ -53,7 +52,7 @@ final class CoreAudioProcessTap {
     private static let startupTimeout: DispatchTimeInterval = .seconds(5)
     private static let unmuted = CATapMuteBehavior(rawValue: 0)!
 
-    private let sourceObjectIDs: [AudioObjectID]
+    private let sources: [SimulatorAudioSourceProcess]
     private let outputURL: URL
     private let requestedDurationSeconds: Double
     private let callbackQueue = DispatchQueue(label: "roamer.audio.tap")
@@ -64,6 +63,7 @@ final class CoreAudioProcessTap {
     private let runtimeFailureLock = NSLock()
 
     private var interruptionRequested = false
+    private var completionRequested = false
     private var runtimeFailure: String?
     private var tapID = AudioObjectID(kAudioObjectUnknown)
     private var aggregateID = AudioObjectID(kAudioObjectUnknown)
@@ -85,11 +85,11 @@ final class CoreAudioProcessTap {
     private var sampleRate: Double = 0
 
     init(
-        sourceObjectIDs: [AudioObjectID],
+        sources: [SimulatorAudioSourceProcess],
         outputURL: URL,
         requestedDurationSeconds: Double
     ) throws {
-        guard !sourceObjectIDs.isEmpty else {
+        guard !sources.isEmpty else {
             throw RoamerError.message("CoreAudio Process Tap source 不能为空")
         }
         guard requestedDurationSeconds.isFinite, requestedDurationSeconds > 0 else {
@@ -98,7 +98,7 @@ final class CoreAudioProcessTap {
         guard !FileManager.default.fileExists(atPath: outputURL.path) else {
             throw RoamerError.message("音频输出文件已存在：\(outputURL.path)")
         }
-        self.sourceObjectIDs = sourceObjectIDs
+        self.sources = sources
         self.outputURL = outputURL
         self.requestedDurationSeconds = requestedDurationSeconds
     }
@@ -106,15 +106,13 @@ final class CoreAudioProcessTap {
     func start() throws -> Ready {
         do {
             let tapDescription = CATapDescription(
-                stereoMixdownOfProcesses: sourceObjectIDs
+                stereoMixdownOfProcesses: sources.map(\.audioObjectID)
             )
             tapDescription.name = "Roamer Simulator Audio"
             tapDescription.uuid = UUID()
             tapDescription.isPrivate = true
             tapDescription.muteBehavior = Self.unmuted
-            if #available(macOS 26.0, *) {
-                tapDescription.isProcessRestoreEnabled = false
-            }
+            tapDescription.isProcessRestoreEnabled = false
 
             tapUID = tapDescription.uuid.uuidString
             try check(
@@ -165,7 +163,8 @@ final class CoreAudioProcessTap {
                     aggregateID,
                     callbackQueue
                 ) { [self] _, inputData, inputTime, _, _ in
-                    guard inputData.pointee.mNumberBuffers > 0 else { return }
+                    guard !callbackCompletionSignaled,
+                          inputData.pointee.mNumberBuffers > 0 else { return }
                     let firstBuffer = inputData.pointee.mBuffers
                     guard firstBuffer.mData != nil,
                           firstBuffer.mDataByteSize > 0,
@@ -193,8 +192,11 @@ final class CoreAudioProcessTap {
                         UInt32(frames),
                         inputData
                     )
-                    if writeStatus != noErr, callbackWriteError == noErr {
+                    if writeStatus != noErr {
                         callbackWriteError = writeStatus
+                        callbackCompletionSignaled = true
+                        terminalSemaphore.signal()
+                        return
                     }
 
                     callbackFrameCount += frames
@@ -228,6 +230,10 @@ final class CoreAudioProcessTap {
                     writeError: callbackWriteError
                 )
             }
+            if let failure = runtimeFailureText {
+                throw RoamerError.message(failure)
+            }
+            try validateFinalization(snapshot: snapshot, cleanupError: nil)
             guard !snapshot.firstSampleTimestampInvalid,
                   let firstHostTime = snapshot.firstSampleHostTime else {
                 throw RoamerError.message("CoreAudio 首个真实 buffer 缺少有效 host time；不会伪造 A/V 时间锚点")
@@ -253,7 +259,17 @@ final class CoreAudioProcessTap {
     }
 
     func waitUntilComplete() throws -> Completion {
-        terminalSemaphore.wait()
+        // The frame budget is a media duration, not a guarantee that callbacks
+        // continue arriving. A stalled or disconnected source must terminate.
+        var previousFrames = callbackQueue.sync { callbackFrameCount }
+        while terminalSemaphore.wait(timeout: .now() + Self.startupTimeout) == .timedOut {
+            let frames = callbackQueue.sync { callbackFrameCount }
+            if frames == previousFrames {
+                recordRuntimeFailure("Simulator 音频采集无帧进展")
+                break
+            }
+            previousFrames = frames
+        }
         if let runtimeFailure = runtimeFailureText {
             let cleanupError = cleanup()
             if let cleanupError {
@@ -271,7 +287,29 @@ final class CoreAudioProcessTap {
 
         let (snapshot, cleanupError) = stopAndSnapshot()
         try validateFinalization(snapshot: snapshot, cleanupError: cleanupError)
+        if let failure = runtimeFailureText { throw RoamerError.message(failure) }
+        if isInterruptionRequested {
+            throw RoamerError.message("Simulator 音频采集已被中断")
+        }
+        try Self.validateCapturedFrames(
+            snapshot.frameCount, target: callbackTargetFrameCount,
+            completionRequested: interruptionLock.withLock { completionRequested }
+        )
         return try completion(from: snapshot)
+    }
+
+    // A normal finish freezes accepted audio at a callback boundary. It is
+    // independent of interruption, which always invalidates the capture.
+    func requestCompletion() {
+        let accepted = interruptionLock.withLock {
+            guard !completionRequested, !interruptionRequested else { return false }
+            completionRequested = true
+            return true
+        }
+        if accepted {
+            callbackQueue.sync { callbackCompletionSignaled = true }
+            terminalSemaphore.signal()
+        }
     }
 
     func requestInterruption() {
@@ -289,6 +327,15 @@ final class CoreAudioProcessTap {
         let (snapshot, cleanupError) = stopAndSnapshot()
         try validateFinalization(snapshot: snapshot, cleanupError: cleanupError)
         return try completion(from: snapshot)
+    }
+
+    static func validateCapturedFrames(
+        _ frames: UInt64, target: UInt64, completionRequested: Bool
+    ) throws {
+        guard target > 0, frames > 0,
+              frames >= target || completionRequested else {
+            throw RoamerError.message("Simulator 音频未达到请求帧数")
+        }
     }
 
     static func targetFrameCount(
@@ -333,7 +380,8 @@ final class CoreAudioProcessTap {
             mScope: kAudioObjectPropertyScopeGlobal,
             mElement: kAudioObjectPropertyElementMain
         )
-        for objectID in sourceObjectIDs {
+        for source in sources {
+            let objectID = source.audioObjectID
             let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
                 self?.refreshTapWhenSourceStartsOutput(objectID)
             }
@@ -351,13 +399,32 @@ final class CoreAudioProcessTap {
     }
 
     private func refreshTapWhenSourceStartsOutput(_ objectID: AudioObjectID) {
-        guard !isInterruptionRequested,
-              tapID != kAudioObjectUnknown,
-              let tapDescription else {
-            return
-        }
+        guard let tapDescription, !isInterruptionRequested,
+              tapID != kAudioObjectUnknown else { return }
         do {
-            guard try AudioHardwareProcess(id: objectID).isRunningOutput else { return }
+            let current = try Self.currentProcessIDs()
+            guard current.contains(objectID) else { return }
+            do {
+                guard try AudioHardwareProcess(id: objectID).isRunningOutput else { return }
+            } catch {
+                // The source may exit between the notification and property read.
+                guard try Self.currentProcessIDs().contains(objectID) else { return }
+                throw error
+            }
+            // Never expand the capture-start set, including on delayed output.
+            let surviving = try Self.currentProcessIDs()
+            var originalIDs: [AudioObjectID] = []
+            for source in sources where surviving.contains(source.audioObjectID) {
+                let process = AudioHardwareProcess(id: source.audioObjectID)
+                do {
+                    guard try process.pid == source.pid else { continue }
+                    originalIDs.append(source.audioObjectID)
+                } catch {
+                    guard try !Self.currentProcessIDs().contains(source.audioObjectID) else { throw error }
+                }
+            }
+            guard originalIDs.contains(objectID) else { return }
+            tapDescription.processes = originalIDs
             try AudioHardwareTap(id: tapID).setDescription(tapDescription)
         } catch {
             recordRuntimeFailure("刷新 CoreAudio Process Tap 失败：\(error)")
@@ -372,17 +439,37 @@ final class CoreAudioProcessTap {
         }
         runtimeFailureLock.unlock()
         if shouldSignal {
+            readySemaphore.signal()
             terminalSemaphore.signal()
         }
     }
 
+    static func validateSourceListenerRemoval(
+        status: OSStatus, objectID: AudioObjectID,
+        currentProcessIDs: () throws -> Set<AudioObjectID>
+    ) throws {
+        if status == noErr { return }
+        // A dead HAL process has no live property listener to remove. Confirm
+        // its absence from the current process list; other errors still fail.
+        if status == kAudioHardwareBadObjectError,
+           try !currentProcessIDs().contains(objectID) { return }
+        throw RoamerError.message("AudioObjectRemovePropertyListenerBlock(\(objectID))=\(status)")
+    }
+
+    private static func currentProcessIDs() throws -> Set<AudioObjectID> {
+        try Set(AudioHardwareSystem.shared.processes.map(\.id))
+    }
+
     private func removeSourceOutputListeners() -> [String] {
         var failures: [String] = []
+        // Retire the refresh path on its own queue before any native teardown.
+        sourceActivityQueue.sync { tapDescription = nil }
         var address = AudioObjectPropertyAddress(
             mSelector: kAudioProcessPropertyIsRunningOutput,
             mScope: kAudioObjectPropertyScopeGlobal,
             mElement: kAudioObjectPropertyElementMain
         )
+        var remaining: [SourceOutputListener] = []
         for listener in sourceOutputListeners {
             let status = AudioObjectRemovePropertyListenerBlock(
                 listener.objectID,
@@ -390,13 +477,18 @@ final class CoreAudioProcessTap {
                 sourceActivityQueue,
                 listener.block
             )
-            if status != noErr {
-                failures.append("AudioObjectRemovePropertyListenerBlock(\(listener.objectID))=\(status)")
+            do {
+                try Self.validateSourceListenerRemoval(
+                    status: status, objectID: listener.objectID,
+                    currentProcessIDs: Self.currentProcessIDs
+                )
+            } catch {
+                remaining.append(listener)
+                failures.append(String(describing: error))
             }
         }
-        sourceOutputListeners.removeAll()
+        sourceOutputListeners = remaining
         sourceActivityQueue.sync {}
-        tapDescription = nil
         return failures
     }
 
@@ -515,20 +607,36 @@ final class CoreAudioProcessTap {
 
         if deviceStarted {
             let status = AudioDeviceStop(aggregateID, ioProcID)
-            if status != noErr {
+            if status == noErr {
+                deviceStarted = false
+            } else {
                 failures.append("AudioDeviceStop=\(status)")
             }
-            deviceStarted = false
         }
 
         if let ioProcID {
             let status = AudioDeviceDestroyIOProcID(aggregateID, ioProcID)
-            if status != noErr {
+            if status == noErr {
+                self.ioProcID = nil
+                deviceStarted = false
+            } else {
                 failures.append("AudioDeviceDestroyIOProcID=\(status)")
             }
-            self.ioProcID = nil
         }
 
+        if deviceStarted {
+            // Do not dispose a writer which a native callback may still use.
+            // Preserve ownership on failure so another cleanup cannot mistake
+            // the still-active producer for a stopped device.
+            let status = AudioHardwareDestroyAggregateDevice(aggregateID)
+            if status != noErr {
+                failures.append("AudioHardwareDestroyAggregateDevice=\(status)")
+                return failures.joined(separator: ", ")
+            }
+            aggregateID = kAudioObjectUnknown
+            ioProcID = nil
+            deviceStarted = false
+        }
         callbackQueue.sync {}
 
         if let writer {
@@ -543,16 +651,19 @@ final class CoreAudioProcessTap {
             let status = AudioHardwareDestroyAggregateDevice(aggregateID)
             if status != noErr {
                 failures.append("AudioHardwareDestroyAggregateDevice=\(status)")
+            } else {
+                aggregateID = kAudioObjectUnknown
+                ioProcID = nil
             }
-            aggregateID = kAudioObjectUnknown
         }
 
         if tapID != kAudioObjectUnknown {
             let status = AudioHardwareDestroyProcessTap(tapID)
             if status != noErr {
                 failures.append("AudioHardwareDestroyProcessTap=\(status)")
+            } else {
+                tapID = kAudioObjectUnknown
             }
-            tapID = kAudioObjectUnknown
         }
 
         return failures.isEmpty ? nil : failures.joined(separator: ", ")

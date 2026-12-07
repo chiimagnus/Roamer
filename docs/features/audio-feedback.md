@@ -21,6 +21,10 @@
 CoreAudio Process Tap 负责本轮 Simulator 来源的 PCM，HostRoute 只提供路由状态。
 采集与合成视频有各自的生命周期；停止、中断和失败后必须释放本轮 tap、aggregate 和录制子进程，
 不向宿主录音后端回退。
+采集只允许原有进程身份参与 tap 刷新；原对象退出后不加入新进程。
+注销监听器时，只有 HAL 返回对象无效且当前 process list 确认对象不存在，才视为已释放；
+其它错误保留为真实失败。先终止刷新，再清理 IOProc 与 writer。
+写入错误或持续无音频帧进展使采集失败，不无限等待。
 
 最终合成使用 AVFoundation 的异步 `export(to:as:)`，导出任务由本轮 muxer 持有；
 SIGINT／SIGTERM 和调用方 Task 取消应取消**同一个**导出任务，不使用旧回调、
@@ -43,7 +47,11 @@ SIGINT / SIGTERM 会停止本轮采集、保留已有证据并清理本轮资源
 `state=recording` 只在视频和音频都 ready 后发布。
 
 视频先 ready，再启动音频；两者使用同一宿主时钟建立共同时间窗。最终成片裁掉视频启动前导，
-不加入经验延迟；任一原始媒体不足请求时长都直接失败。
+不加入经验延迟。固定时长完成必须覆盖请求窗口；正常提前结束使用实际采集帧数，
+任一原始媒体不足该时间窗时失败。
+等待 `recording.json` 的 `state=recording` 后，调用方可向自己启动的 Roamer 进程发送 SIGUSR1
+正常完成；SIGINT／SIGTERM 仍表示取消，准备阶段提前完成请求明确失败。
+`completionReason` 区分达到时长和主动完成；视频子进程意外退出时停止音频并报告失败。
 
 ## 私有边界
 

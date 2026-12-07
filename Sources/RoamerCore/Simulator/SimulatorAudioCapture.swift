@@ -1,7 +1,6 @@
 import Darwin
 import Foundation
 
-@available(macOS 14.2, *)
 final class SimulatorAudioCapture {
     struct Route: Codable, Equatable, Sendable {
         let inputSelectionUID: String
@@ -92,7 +91,7 @@ final class SimulatorAudioCapture {
             try writeManifest(state: .preparing)
 
             let processTap = try CoreAudioProcessTap(
-                sourceObjectIDs: sources.map(\.audioObjectID),
+                sources: sources,
                 outputURL: audioURL,
                 requestedDurationSeconds: requestedDurationSeconds
             )
@@ -115,7 +114,7 @@ final class SimulatorAudioCapture {
             try writeManifest(state: .recording)
             return ready
         } catch {
-            _ = try? stop(failure: String(describing: error))
+            _ = try stop(failure: String(describing: error))
             throw error
         }
     }
@@ -138,9 +137,13 @@ final class SimulatorAudioCapture {
             finalized = true
             return manifest
         } catch {
-            _ = try? stop(failure: String(describing: error))
+            _ = try stop(failure: String(describing: error))
             throw error
         }
+    }
+
+    func requestCompletion() {
+        interruptionLock.withLock { tap }?.requestCompletion()
     }
 
     func requestInterruption() {
@@ -289,11 +292,6 @@ package enum SimulatorAudioCaptureCommand {
     ) throws -> String {
         guard requestedDurationSeconds.isFinite, requestedDurationSeconds > 0 else {
             throw RoamerError.message("duration-sec 必须是大于 0 的有限秒数")
-        }
-        guard #available(macOS 14.2, *) else {
-            throw RoamerError.message(
-                "audio capture 需要 CoreAudio Process Tap 支持"
-            )
         }
         let device = try SimulatorService().bootedAVP()
         let directory = try NewOutputDirectory.create(path: outputPath)

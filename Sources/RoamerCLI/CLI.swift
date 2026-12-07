@@ -420,7 +420,7 @@ struct CLI {
       roamer status
       roamer audio status
       roamer audio capture <duration-sec> <new-output-dir>
-      roamer record <duration-sec> <new-output-dir>
+      roamer record <duration-sec> <new-output-dir> (ready 后 SIGUSR1 正常提前完成)
       roamer screenshot [path]
       roamer observe <bundle-id> <new-output-dir> [--debug]
       roamer press <bundle-id> <node-id>
