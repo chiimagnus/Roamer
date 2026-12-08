@@ -178,7 +178,11 @@ final class SimulatorRecording: @unchecked Sendable {
             } catch {
                 failures.append(String(describing: error))
             }
-            movie?.cancel()
+            do {
+                try movie?.cancel()
+            } catch {
+                failures.append(String(describing: error))
+            }
             do {
                 try audioCapture?.releaseReceiptSpace()
             } catch {

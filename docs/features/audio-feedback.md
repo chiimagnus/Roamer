@@ -63,16 +63,23 @@ is unchanged. Native notifications have no presentation timestamp;
 use the actual snapshot host time. Record notification counts, dropped
 frames, and maximum frame gap.
 
-VideoToolbox performs one asynchronous hardware encoding pass per frame
-and delivers compressed samples in submission order. AVAssetWriter writes
-them and PCM16 into the same MOV in real time. Drain the encoder only
-during normal completion. Bound pending PCM and compressed samples to
-two seconds, and bound the pixel-buffer pool, to avoid growth with
-recording duration. Fail on writing, A/V progress, or completion errors
-rather than falling back to software encoding. Average bitrate is a
-soft target, with an additional one-second limit of 150% of the target
-video bitrate. After capture, close, verify, and publish the container;
-do not transcode the video.
+VideoToolbox performs one hardware encoding pass per frame on an owned
+serial queue, separate from the MOV writer. AVAssetWriter writes compressed
+samples in submission order and PCM16 into the same MOV in real time.
+Bound pending PCM and compressed samples to two seconds and bound the
+pixel-buffer pool; do not grow memory with recording duration.
+
+At normal completion, submit the finite captured tail before requesting
+native encoder drain. Each media input finishes as soon as its own samples
+are exhausted, independently of the other track. Keep native submission,
+drain and invalidation ordered on the encoder queue. Completion requires
+the writer and encoder to finish; report queue state on drain timeout and
+report native teardown failure separately. A stalled native encoder can
+still prevent a successful recording, but its post-preparation calls must
+not block the writer queue. Never retry input or substitute software
+encoding. Average bitrate is a soft target, with a one-second limit of
+150% of the target bitrate. Verify and publish the same MOV without
+transcoding.
 
 SIGINT/SIGTERM and Task cancellation do not publish `completed`.
 Retain available WAV, partial files, and failure manifests. Before media

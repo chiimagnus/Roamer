@@ -178,7 +178,11 @@ final class SimulatorAudioCapture {
                 cleanupFailures.append("音频清理失败：\(error)")
             }
         }
-        movie?.cancel()
+        do {
+            try movie?.cancel()
+        } catch {
+            cleanupFailures.append(String(describing: error))
+        }
         do {
             try releaseReceiptSpace()
         } catch {
