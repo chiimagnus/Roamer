@@ -9,6 +9,7 @@ package final class SimulatorHIDController {
     private let client: SimulatorHIDClientMessaging
     private let messages: IndigoMessages
     private let headPose: HeadPose
+    private let showIndicator: () throws -> Void
 
     package init(udid: String, headPose: HeadPose = .identity) throws {
         let runtime = try PrivateRuntime()
@@ -16,11 +17,19 @@ package final class SimulatorHIDController {
         client = try runtime.makeSimulatorHIDClient(device: device)
         messages = IndigoMessages(runtime: runtime)
         self.headPose = headPose
+        showIndicator = {
+            _ = SimulatorControlIndicator(remote: try runtime.makeVirtualHeadsetRemoteService(device: device))
+        }
     }
 
-    init(client: SimulatorHIDClientMessaging, messages: IndigoMessages) {
+    init(
+        client: SimulatorHIDClientMessaging,
+        messages: IndigoMessages,
+        showIndicator: @escaping () throws -> Void = {}
+    ) {
         self.client = client
         self.messages = messages
+        self.showIndicator = showIndicator
         headPose = .identity
     }
 
@@ -30,8 +39,9 @@ package final class SimulatorHIDController {
             usleep(60_000)
             try send(messages.homeButton(eventType: 2))
         } catch {
-            try? send(messages.homeButton(eventType: 2))
-            throw error
+            throw inputFailure(error, releasing: [
+                { try self.send(self.messages.homeButton(eventType: 2)) }
+            ])
         }
     }
 
@@ -52,6 +62,7 @@ package final class SimulatorHIDController {
             pitchDegrees: pitchDegrees,
             rollDegrees: rollDegrees
         )
+        try showIndicator()
         try send(messages.pose(pose))
         return pose
     }
@@ -68,15 +79,15 @@ package final class SimulatorHIDController {
                 try send(messages.keyboard(usageCode: usageCode, isDown: true))
                 usleep(15_000)
             }
-            for usageCode in pressed.reversed() {
+            while let usageCode = pressed.last {
                 try send(messages.keyboard(usageCode: usageCode, isDown: false))
+                pressed.removeLast()
                 usleep(15_000)
             }
         } catch {
-            for usageCode in pressed.reversed() {
-                try? send(messages.keyboard(usageCode: usageCode, isDown: false))
-            }
-            throw error
+            throw inputFailure(error, releasing: pressed.reversed().map { usageCode in
+                { try self.send(self.messages.keyboard(usageCode: usageCode, isDown: false)) }
+            })
         }
     }
 
@@ -95,6 +106,7 @@ package final class SimulatorHIDController {
         geometry: DisplayGeometry
     ) throws {
         let angles = try ScreenProjection.angles(x: x, y: y, geometry: geometry)
+        try showIndicator()
         try send(
             messages.collection(
                 gazeRay: headPose.gazeRay(for: angles),
@@ -110,6 +122,7 @@ package final class SimulatorHIDController {
         geometry: DisplayGeometry
     ) throws {
         let angles = try ScreenProjection.angles(x: x, y: y, geometry: geometry)
+        try showIndicator()
         try pinch(at: angles, holdMilliseconds: 80, hand: hand)
     }
 
@@ -122,6 +135,7 @@ package final class SimulatorHIDController {
     ) throws {
         try HandTrajectory.validateDuration(durationMilliseconds, gesture: "long-press")
         let angles = try ScreenProjection.angles(x: x, y: y, geometry: geometry)
+        try showIndicator()
         try pinch(at: angles, holdMilliseconds: durationMilliseconds, hand: hand)
     }
 
@@ -132,6 +146,7 @@ package final class SimulatorHIDController {
         geometry: DisplayGeometry
     ) throws {
         let angles = try ScreenProjection.angles(x: x, y: y, geometry: geometry)
+        try showIndicator()
         try pinch(at: angles, holdMilliseconds: 80, hand: hand)
         usleep(160_000)
         try pinch(at: angles, holdMilliseconds: 80, hand: hand)
@@ -149,6 +164,7 @@ package final class SimulatorHIDController {
             scale: scale,
             durationMilliseconds: durationMilliseconds
         )
+        try showIndicator()
         try twoHandGesture(
             gazeRay: headPose.gazeRay(for: angles),
             samples: samples,
@@ -168,6 +184,7 @@ package final class SimulatorHIDController {
             degrees: degrees,
             durationMilliseconds: durationMilliseconds
         )
+        try showIndicator()
         try twoHandGesture(
             gazeRay: headPose.gazeRay(for: angles),
             samples: samples,
@@ -203,6 +220,7 @@ package final class SimulatorHIDController {
         let lastPose = poses[poses.count - 1]
 
         let gazeRay = headPose.gazeRay(for: start)
+        try showIndicator()
         try send(
             collection(
                 gazeRay: gazeRay,
@@ -248,15 +266,11 @@ package final class SimulatorHIDController {
                 )
             )
         } catch {
-            try? send(
-                collection(
-                    gazeRay: gazeRay,
-                    hand: hand,
-                    pinching: false,
-                    handPose: releasePose
-                )
-            )
-            throw error
+            throw inputFailure(error, releasing: [{
+                try self.send(self.collection(
+                    gazeRay: gazeRay, hand: hand, pinching: false, handPose: releasePose
+                ))
+            }])
         }
     }
 
@@ -292,14 +306,9 @@ package final class SimulatorHIDController {
                 )
             )
         } catch {
-            try? send(
-                collection(
-                    gazeRay: gazeRay,
-                    hand: hand,
-                    pinching: false
-                )
-            )
-            throw error
+            throw inputFailure(error, releasing: [{
+                try self.send(self.collection(gazeRay: gazeRay, hand: hand, pinching: false))
+            }])
         }
     }
 
@@ -358,15 +367,22 @@ package final class SimulatorHIDController {
                 )
             )
         } catch {
-            try? send(
-                messages.collection(
-                    gazeRay: gazeRay,
-                    leftHandPose: releasePose.left,
-                    rightHandPose: releasePose.right
-                )
-            )
-            throw error
+            throw inputFailure(error, releasing: [{
+                try self.send(self.messages.collection(
+                    gazeRay: gazeRay, leftHandPose: releasePose.left, rightHandPose: releasePose.right
+                ))
+            }])
         }
+    }
+
+    private func inputFailure(_ operationError: Error, releasing actions: [() throws -> Void]) -> Error {
+        var releaseErrors: [Error] = []
+        for action in actions {
+            do { try action() } catch { releaseErrors.append(error) }
+        }
+        guard !releaseErrors.isEmpty else { return operationError }
+        let detail = releaseErrors.map { String(describing: $0) }.joined(separator: "; ")
+        return RoamerError.message("\(operationError); input release failed: \(detail). Simulator input state is uncertain.")
     }
 
     private func collection(

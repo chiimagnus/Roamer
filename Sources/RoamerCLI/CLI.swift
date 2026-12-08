@@ -180,7 +180,7 @@ struct CLI {
             case "off": visible = false
             default: throw RoamerError.message("indicator must be on or off: \(rest[0])")
             }
-            let device = try simulator.bootedAVP(showDefaultIndicator: false)
+            let device = try simulator.bootedAVP()
             _ = try SimulatorControlIndicator(udid: device.udid, visible: visible)
             print("simulator control indicator: \(visible ? "on" : "off")")
 

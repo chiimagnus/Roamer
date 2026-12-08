@@ -40,8 +40,10 @@ it does not enumerate physical Vision Pro devices. Device operations bind
 to a UDID; App observation and actions bind to the actual running PID.
 A successful `launch` does not imply AX readiness for `wait`.
 
-`SimulatorStateStore` persists only head pose needed across CLI invocations,
-bound to the device UDID and boot identifier. Reboot invalidates the old pose.
+`SimulatorStateStore` persists only the last delivered Roamer head pose needed
+across CLI invocations, bound to the device UDID and boot identifier. It is not
+a live readback of Device Hub's camera. Reboot invalidates the old pose.
+Device lookup has no input or indicator side effects.
 Transient taps, debuggers, audio device objects, file handles, and helpers
 belong to the current operation and are not persisted in shared state.
 

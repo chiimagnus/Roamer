@@ -105,7 +105,7 @@ After obtaining permission to operate and interrupt the target Simulator:
 | screenshot / observe / press | Decodable original image and current-PID AX; Press produces the expected business state; stale nodes are rejected. |
 | key / type | Fixture receives full down/up sequence, modifiers, and text/submit; unsupported input mode is rejected without changing it. |
 | pose / gaze / gestures | Actual visual change or correct Fixture gesture oracle; release keys/pinches on failure. |
-| indicator / crown | Native gaze target returns to default; progressive immersion changes and returns to its starting value. |
+| indicator / crown | Valid spatial input enables the native gaze target; read-only commands preserve visibility. CLI-to-manual and manual-to-CLI gaze/click alignment, including camera changes; progressive immersion changes and returns to its starting value. |
 | observe --debug | Native XYZ axes and bounds appear in screenshot; preexisting overlays remain enabled; normal and failure paths restore owned changes. |
 | scene | Entities, parent transforms, bounds, index, and four readable geometry views agree with the independent spatial oracle; no leftover debugger or temporary assets. |
 | audio status / capture | Current HostRoute, Simulator 997 Hz tone, and rejection of host interference; route unchanged and no tap left after SIGINT. |

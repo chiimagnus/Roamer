@@ -96,7 +96,8 @@ enum CLICommand: String, CaseIterable {
         Notes:
           Help and version do not require Xcode or a running Simulator.
           Use the help from the executable you actually run; installed releases may differ.
-          Ordinary device binding enables native Show Gaze Target (see indicator --help).
+          Spatial gaze, gesture and pose commands enable native Show Gaze Target.
+          Read-only device commands never change its visibility (see indicator --help).
           For read-only device inventory: xcrun simctl list devices booted -j.
           Verify app behavior independently of command success.
         """
@@ -139,9 +140,8 @@ enum CLICommand: String, CaseIterable {
               UDID=<device-udid> on stdout.
 
             Notes:
-              Requires exactly one booted AVP Simulator. Ordinary binding enables
-              the native gaze indicator. Use xcrun simctl list devices booted -j
-              for inventory without this side effect.
+              Requires exactly one booted AVP Simulator. Read-only; does not
+              change native gaze target visibility.
             """)
         case .launch:
             .init(summary: "Launch or activate an installed app", arguments: "<bundle-id>", body: """
@@ -299,7 +299,10 @@ enum CLICommand: String, CaseIterable {
             .init(summary: "Toggle the native gaze target", arguments: "<on|off>", body: """
             Notes:
               Controls native XROS Show Gaze Target, not a custom overlay.
-              off is temporary; the next ordinary device binding enables it.
+              Gaze, gesture and pose commands enable the indicator automatically
+              after validating their arguments. Other commands preserve visibility.
+              This changes visibility only; it does not synchronize Device Hub's
+              mouse, gaze or camera state.
             """)
         case .key:
             .init(summary: "Send a keyboard key or chord", arguments: "<key|modifier+key>", body: """
