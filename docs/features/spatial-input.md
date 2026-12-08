@@ -1,6 +1,6 @@
 # Spatial input
 
-Owns `home`, `pose`, `crown`, `indicator`, `gaze`, `click`, `long-press`,
+Owns `home`, `pose`, `handoff`, `crown`, `indicator`, `gaze`, `click`, `long-press`,
 `double-click`, `magnify`, `rotate`, and `drag`.
 
 ## Invariants
@@ -8,10 +8,14 @@ Owns `home`, `pose`, `crown`, `indicator`, `gaze`, `click`, `long-press`,
 Gesture coordinates always come from the **original PNG pixels of the latest
 `roamer screenshot`**. A scaled image preview is not a coordinate source.
 
-Persist `pose` only after successful delivery. Reboot invalidates old pose.
-The stored pose is the last successfully delivered Roamer pose for this boot,
-not a live readback of Device Hub's camera. Manual camera changes can make it
-stale.
+Use the last native camera pose published by Device Hub unless a confirmed
+Roamer pose override is active for this boot and that native pose remains
+unchanged. Mark delivery uncertain before sending a pose; only commit the
+override after successful delivery and native-reference verification.
+A changed boot or a newly published native pose invalidates the old override.
+Legacy or uncertain state requires explicit recovery (`handoff` or a new pose).
+Serialize Roamer HID input sequences per device; do not operate the manual
+camera concurrently.
 
 Valid gaze, gesture and pose operations enable native XROS **Show Gaze Target**
 before sending their input. `indicator on|off` explicitly controls visibility.
@@ -34,13 +38,23 @@ Visibility is not input ownership or a handoff protocol.
 
 ## Mechanism and recovery
 
-Roamer reads current display geometry and its stored head pose for this boot,
-projects a gaze ray, and sends hand trajectories through Simulator HID. Actual
-hit-testing depends on the target App's interactive state. Xcode's native
-mouse input uses its own `PalomaSimController` state; Roamer sends HID messages
-outside that host controller. Synchronization across manual camera changes
-and CLI pose changes has not been verified. Do not treat indicator visibility,
-IPC delivery, or the stored pose as proof of a correct manual handoff.
+Roamer reads current display geometry and resolves the effective head pose
+before projecting gaze rays and sending hand trajectories through Simulator HID.
+Xcode's native `PalomaSimController` publishes its camera both to Simulator HID
+and to the virtual headset remote service. The remote `getPose:` reads the
+native-published reference; it is not a readback of Roamer's separate HID
+override. The native camera is not overwritten by Roamer.
+
+At the end of an automated camera-control sequence, run `roamer handoff`
+before returning control to the user. This sends the native-published pose
+through HID, clears Roamer's override, and preserves the gaze indicator.
+The view may return to its previous manual position. The next native mouse
+movement supplies the user's gaze. `roamer handoff --dry-run` reads the native
+target as JSON without changing input or state. Individual CLI invocations
+cannot infer the end of a multi-command automation sequence.
+The lock only coordinates updated Roamer processes, not Device Hub.
+Do not equate HID delivery with a verified manual handoff; actual alignment
+still requires real Simulator acceptance.
 
 On abnormal exit, attempt to release the pressed/pinched state owned by this
 run. Report both the original operation error and any cleanup failure.

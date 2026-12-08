@@ -5,7 +5,7 @@ import RoamerCore
 enum CLICommand: String, CaseIterable {
     case status, launch, wait, terminate, reboot
     case screenshot, observe, press, scene
-    case home, pose, crown, indicator, key, type, gaze, click
+    case home, pose, handoff, crown, indicator, key, type, gaze, click
     case longPress = "long-press"
     case doubleClick = "double-click"
     case drag, magnify, rotate
@@ -98,6 +98,7 @@ enum CLICommand: String, CaseIterable {
           Use the help from the executable you actually run; installed releases may differ.
           Spatial gaze, gesture and pose commands enable native Show Gaze Target.
           Read-only device commands never change its visibility (see indicator --help).
+          After automated camera changes, use handoff before returning to manual control.
           For read-only device inventory: xcrun simctl list devices booted -j.
           Verify app behavior independently of command success.
         """
@@ -279,8 +280,21 @@ enum CLICommand: String, CaseIterable {
               roamer pose 0 0 0 0 0 0
 
             Notes:
-              Absolute pose, persisted for this Simulator boot after success.
-              Reboot invalidates it. Take a new screenshot after moving the view.
+              Absolute pose, active for this Simulator boot until handoff or a
+              new native camera pose is published. Take a fresh screenshot.
+              Use roamer handoff after automated camera changes.
+            """)
+        case .handoff:
+            .init(summary: "Restore the native mouse-control camera pose",
+                  arguments: "[--dry-run]", options: "  --dry-run     Print the native target pose as JSON without changing input or state.", body: """
+            Notes:
+              Restore the last camera pose published by Device Hub and discard
+              Roamer's pose override. The view may move back to the manual camera
+              position. Gaze target visibility is unchanged. Move the mouse in
+              Device Hub to resume its native gaze; Roamer never moves it for you.
+              Run once at the end of an automation sequence that changes pose.
+              Do not operate the manual camera simultaneously with this command.
+              Verify manual gaze and click alignment independently.
             """)
         case .crown:
             .init(summary: "Adjust immersion with the Digital Crown", arguments: "<delta>", body: """

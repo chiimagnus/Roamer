@@ -45,26 +45,9 @@ package final class SimulatorHIDController {
         }
     }
 
-    @discardableResult
-    package func pose(
-        x: Double,
-        y: Double,
-        z: Double,
-        yawDegrees: Double,
-        pitchDegrees: Double,
-        rollDegrees: Double
-    ) throws -> HeadPose {
-        let pose = try HeadPose.make(
-            x: x,
-            y: y,
-            z: z,
-            yawDegrees: yawDegrees,
-            pitchDegrees: pitchDegrees,
-            rollDegrees: rollDegrees
-        )
-        try showIndicator()
+    func setHeadPose(_ pose: HeadPose, showNativeIndicator: Bool) throws {
+        if showNativeIndicator { try showIndicator() }
         try send(messages.pose(pose))
-        return pose
     }
 
     package func keyChord(_ usageCodes: [UInt32]) throws {

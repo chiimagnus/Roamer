@@ -4,6 +4,7 @@ import XCTest
 
 final class SimulatorStateStoreTests: XCTestCase {
     private var directory: URL!
+    private let udid = "TEST-UDID"
 
     override func setUpWithError() throws {
         directory = FileManager.default.temporaryDirectory
@@ -16,63 +17,77 @@ final class SimulatorStateStoreTests: XCTestCase {
         }
     }
 
-    func testMissingStateUsesIdentityPose() throws {
+    private func pose(_ x: Double) throws -> HeadPose {
+        try HeadPose.make(x: x, y: 0.2, z: -0.3, yawDegrees: 10, pitchDegrees: 20, rollDegrees: 30)
+    }
+
+    func testMissingStateUsesNativePose() throws {
         let store = SimulatorStateStore(rootURL: directory)
-
-        let pose = try store.loadHeadPose(
-            udid: "TEST-UDID",
-            bootIdentifier: "boot-1"
-        )
-
-        XCTAssertEqual(pose, .identity)
+        let native = try pose(0.5)
+        XCTAssertEqual(try store.loadHeadPose(udid: udid, bootIdentifier: "boot", nativePose: native), native)
     }
 
     func testSavedPoseLoadsWithinSameBootSession() throws {
         let store = SimulatorStateStore(rootURL: directory)
-        let expected = try HeadPose.make(
-            x: 0.1,
-            y: 0.2,
-            z: -0.3,
-            yawDegrees: 10,
-            pitchDegrees: 20,
-            rollDegrees: 30
-        )
-
-        try store.saveHeadPose(
-            expected,
-            udid: "TEST-UDID",
-            bootIdentifier: "boot-1"
-        )
-        let actual = try store.loadHeadPose(
-            udid: "TEST-UDID",
-            bootIdentifier: "boot-1"
-        )
-
-        XCTAssertEqual(actual, expected)
+        let native = try pose(0.5)
+        let override = try pose(1)
+        try store.saveHeadPose(override, nativePose: native, udid: udid, bootIdentifier: "boot")
+        XCTAssertEqual(try store.loadHeadPose(udid: udid, bootIdentifier: "boot", nativePose: native), override)
     }
 
     func testBootChangeInvalidatesSavedPose() throws {
         let store = SimulatorStateStore(rootURL: directory)
-        let pose = try HeadPose.make(
-            x: 0.1,
-            y: 0,
-            z: 0,
-            yawDegrees: 10,
-            pitchDegrees: 0,
-            rollDegrees: 0
-        )
-
-        try store.saveHeadPose(
-            pose,
-            udid: "TEST-UDID",
-            bootIdentifier: "boot-1"
-        )
-        let actual = try store.loadHeadPose(
-            udid: "TEST-UDID",
-            bootIdentifier: "boot-2"
-        )
-
-        XCTAssertEqual(actual, .identity)
+        let native = try pose(0.5)
+        try store.saveHeadPose(try pose(1), nativePose: .identity, udid: udid, bootIdentifier: "old")
+        XCTAssertEqual(try store.loadHeadPose(udid: udid, bootIdentifier: "new", nativePose: native), native)
     }
 
+    func testNativeMovementInvalidatesOverridePermanently() throws {
+        let store = SimulatorStateStore(rootURL: directory)
+        let native = try pose(0.5)
+        let moved = try pose(2)
+        try store.saveHeadPose(try pose(1), nativePose: native, udid: udid, bootIdentifier: "boot")
+        XCTAssertEqual(try store.loadHeadPose(udid: udid, bootIdentifier: "boot", nativePose: moved), moved)
+        XCTAssertEqual(try store.loadHeadPose(udid: udid, bootIdentifier: "boot", nativePose: native), native)
+    }
+
+    func testUncertainDeliveryRequiresRecoveryWithinSameBoot() throws {
+        let store = SimulatorStateStore(rootURL: directory)
+        let native = try pose(0.5)
+        try store.saveHeadPose(try pose(1), nativePose: native, udid: udid, bootIdentifier: "boot")
+        try store.markHeadPoseUncertain(udid: udid, bootIdentifier: "boot")
+        XCTAssertThrowsError(try store.loadHeadPose(udid: udid, bootIdentifier: "boot", nativePose: native))
+        try store.clearHeadPose(udid: udid)
+        XCTAssertEqual(try store.loadHeadPose(udid: udid, bootIdentifier: "boot", nativePose: native), native)
+    }
+
+    func testUncertainDeliveryFromPreviousBootUsesNativePose() throws {
+        let store = SimulatorStateStore(rootURL: directory)
+        let native = try pose(0.5)
+        try store.markHeadPoseUncertain(udid: udid, bootIdentifier: "old")
+        XCTAssertEqual(try store.loadHeadPose(udid: udid, bootIdentifier: "new", nativePose: native), native)
+    }
+
+    func testLegacyCacheRequiresExplicitHandoff() throws {
+        struct LegacyState: Encodable {
+            let bootIdentifier: String
+            let headPose: HeadPose
+        }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let data = try JSONEncoder().encode(LegacyState(bootIdentifier: "boot", headPose: try pose(1)))
+        try data.write(to: directory.appendingPathComponent(udid + ".json"))
+        let store = SimulatorStateStore(rootURL: directory)
+        XCTAssertThrowsError(try store.loadHeadPose(udid: udid, bootIdentifier: "boot", nativePose: .identity))
+    }
+
+    func testInputLockExcludesOtherWritersAndReleasesAfterFailure() throws {
+        let store = SimulatorStateStore(rootURL: directory)
+        let other = SimulatorStateStore(rootURL: directory)
+        XCTAssertThrowsError(try store.withInputLock(udid: udid) {
+            XCTAssertThrowsError(try other.withInputLock(udid: udid) { XCTFail("Conflicting writer acquired lock") })
+            XCTAssertEqual(try other.withInputLock(udid: "OTHER-UDID") { 1 }, 1)
+            throw RoamerError.message("Expected failure")
+        })
+        XCTAssertEqual(try other.withInputLock(udid: udid) { 2 }, 2)
+    }
 }

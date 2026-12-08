@@ -146,6 +146,10 @@ Do not substitute:
 If the head pose, window layout, or scene changes, take a new screenshot before choosing
 coordinates again.
 
+After automated camera changes, run `roamer handoff` before returning control
+to the user. This restores the native-published manual camera pose without
+hiding the gaze indicator. Preview its target with `roamer handoff --dry-run`.
+
 ## Current limits
 
 - Roamer controls Apple Vision Pro **Simulator**, not a physical Apple Vision Pro. A Mac Virtual

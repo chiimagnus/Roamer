@@ -133,6 +133,9 @@ roamer help record
 
 head pose、窗口布局或场景发生变化后，应重新截图再取点。
 
+自动化调整视角后，在交还用户控制权前执行 `roamer handoff`，恢复原生手动视角，
+保留视线标记。可先使用 `roamer handoff --dry-run` 查看目标姿态。
+
 ## 当前限制
 
 - Roamer 只控制 Apple Vision Pro **Simulator**，不控制真实 Apple Vision Pro。

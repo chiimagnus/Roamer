@@ -1,4 +1,5 @@
 import Foundation
+import simd
 
 struct GazeRay: Equatable {
     let originX: Float
@@ -69,6 +70,35 @@ package struct HeadPose: Codable, Equatable, Sendable {
             quaternionY: quaternion[1],
             quaternionZ: quaternion[2],
             quaternionW: quaternion[3]
+        )
+    }
+
+    /// The XROS native service publishes the Device Hub camera as a rigid transform.
+    static func fromNativeTransform(_ transform: simd_float4x4) throws -> HeadPose {
+        let columns = (0..<4).map { transform[$0] }
+        let rotation = simd_float3x3(columns: (
+            SIMD3(columns[0].x, columns[0].y, columns[0].z),
+            SIMD3(columns[1].x, columns[1].y, columns[1].z),
+            SIMD3(columns[2].x, columns[2].y, columns[2].z)
+        ))
+        let orthogonality = simd_transpose(rotation) * rotation
+        let tolerance: Float = 0.0001
+        guard columns.allSatisfy({ column in (0..<4).allSatisfy { column[$0].isFinite } }),
+              abs(columns[0].w) <= tolerance, abs(columns[1].w) <= tolerance,
+              abs(columns[2].w) <= tolerance, abs(columns[3].w - 1) <= tolerance,
+              abs(simd_determinant(rotation) - 1) <= tolerance,
+              (0..<3).allSatisfy({ column in
+                  (0..<3).allSatisfy { row in
+                      abs(orthogonality[column][row] - (column == row ? 1 : 0)) <= tolerance
+                  }
+              }) else {
+            throw RoamerError.message("XROS native head pose is not a finite rigid transform")
+        }
+        let quaternion = simd_normalize(simd_quatf(rotation)).vector
+        return HeadPose(
+            x: columns[3].x, y: columns[3].y, z: columns[3].z,
+            quaternionX: quaternion.x, quaternionY: quaternion.y,
+            quaternionZ: quaternion.z, quaternionW: quaternion.w
         )
     }
 

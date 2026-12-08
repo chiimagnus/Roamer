@@ -8,7 +8,7 @@ final class CLIHelpTests: XCTestCase {
     private let commandPaths: [[String]] = [
         ["status"], ["audio"], ["audio", "status"], ["audio", "capture"],
         ["record"], ["screenshot"], ["observe"], ["press"], ["scene"],
-        ["launch"], ["wait"], ["terminate"], ["reboot"], ["home"], ["pose"],
+        ["launch"], ["wait"], ["terminate"], ["reboot"], ["home"], ["pose"], ["handoff"],
         ["crown"], ["indicator"], ["key"], ["type"], ["gaze"], ["click"],
         ["long-press"], ["double-click"], ["magnify"], ["rotate"], ["drag"],
     ]
@@ -107,7 +107,7 @@ final class CLIHelpTests: XCTestCase {
     }
 
     func testUsageErrorsReuseCommandSyntax() throws {
-        let noArguments = [["status"], ["audio", "status"], ["screenshot"], ["reboot"], ["home"]]
+        let noArguments = [["status"], ["audio", "status"], ["screenshot"], ["reboot"], ["home"], ["handoff"]]
         for path in commandPaths {
             let help = try invoke(path + ["--help"]).stdout
             let usage = try XCTUnwrap(help.split(separator: "\n").first {

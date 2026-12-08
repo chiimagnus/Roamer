@@ -14,7 +14,7 @@ final class SimulatorHIDControllerTests: XCTestCase {
             { try $0.drag(fromX: 1920, fromY: 1080, toX: 2200, toY: 1080, durationMilliseconds: 1, geometry: geometry) },
             { try $0.magnify(x: 1920, y: 1080, scale: 1.5, durationMilliseconds: 1, geometry: geometry) },
             { try $0.rotate(x: 1920, y: 1080, degrees: 45, durationMilliseconds: 1, geometry: geometry) },
-            { _ = try $0.pose(x: 0, y: 0, z: 0, yawDegrees: 0, pitchDegrees: 0, rollDegrees: 0) }
+            { try $0.setHeadPose(.identity, showNativeIndicator: true) }
         ]
         let messages = IndigoMessages(runtime: try PrivateRuntime())
         for operation in operations {
@@ -44,11 +44,30 @@ final class SimulatorHIDControllerTests: XCTestCase {
         XCTAssertThrowsError(try controller.drag(fromX: 0, fromY: 0, toX: -1, toY: 0, durationMilliseconds: 100, geometry: geometry))
         XCTAssertThrowsError(try controller.magnify(x: 0, y: 0, scale: 0, durationMilliseconds: 100, geometry: geometry))
         XCTAssertThrowsError(try controller.rotate(x: 0, y: 0, degrees: .infinity, durationMilliseconds: 100, geometry: geometry))
-        XCTAssertThrowsError(try controller.pose(x: .nan, y: 0, z: 0, yawDegrees: 0, pitchDegrees: 0, rollDegrees: 0))
+        XCTAssertThrowsError(try HeadPose.make(x: .nan, y: 0, z: 0, yawDegrees: 0, pitchDegrees: 0, rollDegrees: 0))
         XCTAssertEqual(client.sentCount, 0)
         try controller.home()
         try controller.keyChord([0x04])
         XCTAssertEqual(client.sentCount, 4)
+    }
+
+    func testHandoffPosePreservesIndicatorAndSendsNativeTransform() throws {
+        let client = FailingHIDClient(failureIndex: nil)
+        let controller = SimulatorHIDController(
+            client: client, messages: IndigoMessages(runtime: try PrivateRuntime())
+        ) { XCTFail("Handoff must preserve indicator visibility") }
+        let pose = try HeadPose.make(x: -0.683, y: 0.007, z: 0.777, yawDegrees: -17, pitchDegrees: -12, rollDegrees: 0)
+        try controller.setHeadPose(pose, showNativeIndicator: false)
+        XCTAssertEqual(client.sentCount, 1)
+        XCTAssertEqual(client.headPoses.count, 1)
+        let delivered = try XCTUnwrap(client.headPoses.first)
+        XCTAssertEqual(delivered[0], pose.x, accuracy: 0.0001)
+        XCTAssertEqual(delivered[1], pose.y, accuracy: 0.0001)
+        XCTAssertEqual(delivered[2], pose.z, accuracy: 0.0001)
+        XCTAssertEqual(delivered[3], pose.quaternionX, accuracy: 0.0001)
+        XCTAssertEqual(delivered[4], pose.quaternionY, accuracy: 0.0001)
+        XCTAssertEqual(delivered[5], pose.quaternionZ, accuracy: 0.0001)
+        XCTAssertEqual(delivered[6], pose.quaternionW, accuracy: 0.0001)
     }
 
     func testIndicatorFailureDoesNotSendInput() throws {
@@ -199,6 +218,7 @@ private final class FailingHIDClient: NSObject, SimulatorHIDClientMessaging {
     let failureIndices: Set<Int>
     var sentCount = 0
     var pinches: [Bool] = []
+    var headPoses: [[Float]] = []
     var keys: [(usage: UInt32, operation: UInt32)] = []
 
     init(failureIndex: Int?) {
@@ -228,6 +248,10 @@ private final class FailingHIDClient: NSObject, SimulatorHIDClientMessaging {
                 message.loadUnaligned(fromByteOffset: 0x38, as: UInt8.self) != 0
                     || message.loadUnaligned(fromByteOffset: 0x3f, as: UInt8.self) != 0
             )
+        } else if message.loadUnaligned(fromByteOffset: 0x30, as: UInt32.self) == 300 {
+            headPoses.append([0x54, 0x58, 0x5c, 0x64, 0x68, 0x6c, 0x70].map {
+                message.loadUnaligned(fromByteOffset: $0, as: Float.self)
+            })
         } else {
             keys.append((
                 usage: message.loadUnaligned(fromByteOffset: 0x3c, as: UInt32.self),

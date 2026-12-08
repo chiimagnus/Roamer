@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import ObjectiveC.runtime
+import simd
 
 @objc protocol VirtualHeadsetRemoteMessaging {
     @objc(initWithDevice:)
@@ -134,6 +135,30 @@ final class PrivateRuntime {
         let service = unsafeBitCast(allocated, to: VirtualHeadsetRemoteMessaging.self)
             .initWithDevice(device)
         return unsafeBitCast(service, to: VirtualHeadsetRemoteMessaging.self)
+    }
+
+    /// This is the last pose published by the native XROS host controller, not
+    /// a readback of the separate Paloma HID pose injected by Roamer.
+    func nativeHeadPose(device: AnyObject) throws -> HeadPose {
+        let remote = try makeVirtualHeadsetRemoteService(device: device)
+        let remoteClass: AnyClass = try Self.runtimeClass(of: remote as AnyObject)
+        let selector = try Self.requireInstanceMethod(remoteClass, "getPose:")
+        guard let method = class_getInstanceMethod(remoteClass, selector),
+              let encoding = method_getTypeEncoding(method),
+              String(cString: encoding) == "B24@0:8^{?=[4]}16" else {
+            throw RoamerError.message("Xcode private API getPose: ABI mismatch")
+        }
+        typealias Getter = @convention(c) (AnyObject, Selector, UnsafeMutableRawPointer) -> Bool
+        let get = unsafeBitCast(method_getImplementation(method), to: Getter.self)
+        let missing = SIMD4<Float>(repeating: .nan)
+        var transform = simd_float4x4(columns: (missing, missing, missing, missing))
+        let success = withUnsafeMutablePointer(to: &transform) {
+            get(remote as AnyObject, selector, UnsafeMutableRawPointer($0))
+        }
+        guard success else {
+            throw RoamerError.message("XROS native head pose is unavailable")
+        }
+        return try HeadPose.fromNativeTransform(transform)
     }
 
     func makeSimulatorHIDClient(device: AnyObject) throws -> SimulatorHIDClientMessaging {
