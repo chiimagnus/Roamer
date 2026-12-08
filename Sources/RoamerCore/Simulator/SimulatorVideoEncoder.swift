@@ -14,7 +14,20 @@ final class SimulatorVideoEncoder: @unchecked Sendable {
         private var results: [Int: CMReadySampleBuffer<CMSampleBuffer.DynamicContent>] = [:]
         private var failure: Error?
         private var stopped = false
+        private var preparation: Result<CVPixelBufferPool, Error>?
         private var drainResult: Result<Void, Error>?
+
+        func didPrepare(_ result: Result<CVPixelBufferPool, Error>) {
+            lock.withLock { if !stopped { preparation = result } }
+        }
+
+        func takePreparedPool() throws -> CVPixelBufferPool {
+            try lock.withLock {
+                guard let preparation else { throw RoamerError.message("实时硬件编码器准备已取消") }
+                self.preparation = nil
+                return try preparation.get()
+            }
+        }
 
         func didDrain(_ result: Result<Void, Error>) {
             lock.withLock { drainResult = result }
@@ -42,6 +55,7 @@ final class SimulatorVideoEncoder: @unchecked Sendable {
         func stop() {
             lock.withLock {
                 stopped = true
+                preparation = nil
                 results.removeAll()
             }
         }
@@ -83,51 +97,66 @@ final class SimulatorVideoEncoder: @unchecked Sendable {
     private let onOutput: @Sendable () -> Void
     var outstanding: Int { output.outstanding }
 
-    private let session: VTCompressionSession
-    // All post-preparation VT calls share this serial queue. A native
-    // encoder IPC may block; it must not occupy the container writer queue.
+    // Creation, configuration, submission, drain and invalidation have one
+    // owner. Never execute a potentially blocking native call on writerQueue.
+    private var session: VTCompressionSession?
     private let nativeQueue: DispatchQueue
     private let closed = DispatchSemaphore(value: 0)
-    // Set on nativeQueue, before its final strong reference is released.
-    private var invalidated = false
 
-    init(snapshot: SimulatorFramebufferSnapshot, codec: SimulatorRecordingOptions.Codec,
-         nativeQueue: DispatchQueue = DispatchQueue(label: "roamer.video-encoder"),
-         onOutput: @escaping @Sendable () -> Void) throws {
+    init(nativeQueue: DispatchQueue = DispatchQueue(label: "roamer.video-encoder"),
+         onOutput: @escaping @Sendable () -> Void) {
         self.nativeQueue = nativeQueue
         self.onOutput = onOutput
-        var session: VTCompressionSession?
-        try Self.check(VTCompressionSessionCreate(
-            allocator: kCFAllocatorDefault, width: Int32(snapshot.width), height: Int32(snapshot.height),
-            codecType: codec == .hevc ? kCMVideoCodecType_HEVC : kCMVideoCodecType_H264,
-            encoderSpecification: [kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder: true] as CFDictionary,
-            imageBufferAttributes: nil, compressedDataAllocator: nil,
-            outputCallback: nil, refcon: nil, compressionSessionOut: &session
-        ), "创建实时硬件编码会话")
-        guard let session else { throw RoamerError.message("未生成视频编码会话") }
-        self.session = session
-        let bitrate = snapshot.averageBitRate
-        do {
-            try Self.check(VTSessionSetProperties(session, propertyDictionary: [
-                kVTCompressionPropertyKey_RealTime: true,
-                kVTCompressionPropertyKey_AllowFrameReordering: false,
-                kVTCompressionPropertyKey_MaxFrameDelayCount: 3,
-                kVTCompressionPropertyKey_ExpectedFrameRate: snapshot.framesPerSecond,
-                kVTCompressionPropertyKey_AverageBitRate: bitrate,
-                kVTCompressionPropertyKey_DataRateLimits: [max(1, bitrate * 3 / 16), 1],
-                kVTCompressionPropertyKey_ColorPrimaries: snapshot.colorPrimaries,
-                kVTCompressionPropertyKey_TransferFunction: snapshot.transferFunction,
-                kVTCompressionPropertyKey_YCbCrMatrix: kCVImageBufferYCbCrMatrix_ITU_R_709_2,
-            ] as CFDictionary), "设置实时硬件编码参数")
-            try Self.check(VTCompressionSessionPrepareToEncodeFrames(session), "预热实时编码器")
-        } catch {
-            VTCompressionSessionInvalidate(session)
-            throw error
-        }
     }
 
-    deinit {
-        if !invalidated { VTCompressionSessionInvalidate(session) }
+    func prepare(snapshot: SimulatorFramebufferSnapshot, codec: SimulatorRecordingOptions.Codec,
+                 deadline: DispatchTime = .now() + .seconds(10)) throws -> CVPixelBufferPool {
+        let width = snapshot.width, height = snapshot.height
+        let bitrate = snapshot.averageBitRate, fps = snapshot.framesPerSecond
+        let primaries = snapshot.colorPrimaries, transfer = snapshot.transferFunction
+        let prepared = DispatchSemaphore(value: 0)
+        nativeQueue.async { [self] in
+            defer { prepared.signal() }
+            guard output.canSubmit else { return }
+            output.didPrepare(Result {
+                var created: VTCompressionSession?
+                try Self.check(VTCompressionSessionCreate(
+                    allocator: kCFAllocatorDefault, width: Int32(width), height: Int32(height),
+                    codecType: codec == .hevc ? kCMVideoCodecType_HEVC : kCMVideoCodecType_H264,
+                    encoderSpecification: [kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder: true] as CFDictionary,
+                    imageBufferAttributes: [
+                        kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+                        kCVPixelBufferWidthKey: width,
+                        kCVPixelBufferHeightKey: height,
+                        kCVPixelBufferIOSurfacePropertiesKey: [:],
+                    ] as CFDictionary,
+                    compressedDataAllocator: nil, outputCallback: nil, refcon: nil, compressionSessionOut: &created
+                ), "创建实时硬件编码会话")
+                guard let created else { throw RoamerError.message("未生成视频编码会话") }
+                // Own even a partially configured session until close.
+                session = created
+                try Self.check(VTSessionSetProperties(created, propertyDictionary: [
+                    kVTCompressionPropertyKey_RealTime: true,
+                    kVTCompressionPropertyKey_AllowFrameReordering: false,
+                    kVTCompressionPropertyKey_MaxFrameDelayCount: 3,
+                    kVTCompressionPropertyKey_ExpectedFrameRate: fps,
+                    kVTCompressionPropertyKey_AverageBitRate: bitrate,
+                    kVTCompressionPropertyKey_DataRateLimits: [max(1, bitrate * 3 / 16), 1],
+                    kVTCompressionPropertyKey_ColorPrimaries: primaries,
+                    kVTCompressionPropertyKey_TransferFunction: transfer,
+                    kVTCompressionPropertyKey_YCbCrMatrix: kCVImageBufferYCbCrMatrix_ITU_R_709_2,
+                ] as CFDictionary), "设置实时硬件编码参数")
+                try Self.check(VTCompressionSessionPrepareToEncodeFrames(created), "预热实时编码器")
+                guard let pool = VTCompressionSessionGetPixelBufferPool(created) else {
+                    throw RoamerError.message("硬件编码器未提供源像素池")
+                }
+                return pool
+            })
+        }
+        guard prepared.wait(timeout: deadline) == .success else {
+            throw RoamerError.message("实时硬件编码器准备超时")
+        }
+        return try output.takePreparedPool()
     }
 
     func submit(_ pixels: CVPixelBuffer, at time: CMTime, duration: CMTime) {
@@ -136,7 +165,7 @@ final class SimulatorVideoEncoder: @unchecked Sendable {
         // queued for submission. Outstanding submissions remain bounded.
         nonisolated(unsafe) let ownedPixels = pixels
         nativeQueue.async { [self] in
-            guard output.canSubmit else { return }
+            guard output.canSubmit, let session else { return }
             let output = self.output
             let notify = onOutput
             do {
@@ -162,7 +191,7 @@ final class SimulatorVideoEncoder: @unchecked Sendable {
         // The writer has submitted its entire finite tail. Native completion
         // follows every queued submission on the same queue.
         nativeQueue.async { [self] in
-            guard output.canSubmit else { return }
+            guard output.canSubmit, let session else { return }
             let result = Result {
                 try Self.check(VTCompressionSessionCompleteFrames(session, untilPresentationTimeStamp: .invalid),
                                "排空实时视频编码器")
@@ -182,8 +211,8 @@ final class SimulatorVideoEncoder: @unchecked Sendable {
     func close(deadline: DispatchTime = .now() + .seconds(10)) throws {
         output.stop()
         nativeQueue.async { [self] in
-            VTCompressionSessionInvalidate(session)
-            invalidated = true
+            if let session { VTCompressionSessionInvalidate(session) }
+            session = nil
             closed.signal()
         }
         guard closed.wait(timeout: deadline) == .success else {

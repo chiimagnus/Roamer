@@ -55,29 +55,32 @@ formats and HDR sources are not supported; do not modify display settings.
 Read the shared surface through ABI-verified native SimScreen frame
 notifications. Frame notification, audio callback, encoding, and
 container writing are independent. Sample against the host clock when
-reducing frame rate. VideoToolbox converts pixels into an independent
-NV12 pixel-buffer pool at the target dimensions. Discard a snapshot if
-its seed changes during copying; never pass a mutable source surface to
-the encoder. Reuse an already captured immutable snapshot when its seed
+reducing frame rate. VideoToolbox converts pixels directly into the
+compression session's source NV12 pool at the target dimensions, rather
+than using a separate producer pool that may require an internal copy.
+Discard a snapshot if its seed changes during copying; never pass a
+mutable source surface to the encoder. Reuse an already captured immutable snapshot when its seed
 is unchanged. Native notifications have no presentation timestamp;
 use the actual snapshot host time. Record notification counts, dropped
 frames, and maximum frame gap.
 
-VideoToolbox performs one hardware encoding pass per frame on an owned
-serial queue, separate from the MOV writer. AVAssetWriter writes compressed
-samples in submission order and PCM16 into the same MOV in real time.
+Create and prepare the hardware compression session on its owned serial
+queue, separate from the MOV writer. Use the source pool it provides
+through `VTCompressionSessionGetPixelBufferPool`. VideoToolbox performs
+one hardware encoding pass per frame on the same queue. AVAssetWriter
+writes compressed samples in submission order and PCM16 into the same MOV in real time.
 Bound pending PCM and compressed samples to two seconds and bound the
 pixel-buffer pool; do not grow memory with recording duration.
 
-At normal completion, submit the finite captured tail before requesting
-native encoder drain. Each media input finishes as soon as its own samples
-are exhausted, independently of the other track. Keep native submission,
+At normal completion, stop capture and release cached snapshots, submit
+the finite captured tail, and request native encoder drain once. Each
+media input finishes as soon as its own samples are exhausted, independently of the other track. Keep native submission,
 drain and invalidation ordered on the encoder queue. Completion requires
 the writer and encoder to finish; report queue state on drain timeout and
 report native teardown failure separately. A stalled native encoder can
-still prevent a successful recording, but its post-preparation calls must
-not block the writer queue. Never retry input or substitute software
-encoding. Average bitrate is a soft target, with a one-second limit of
+still prevent a successful recording. Report preparation and release
+timeouts explicitly; do not block the writer queue on native compression
+session calls. Never retry input or substitute software encoding. Average bitrate is a soft target, with a one-second limit of
 150% of the target bitrate. Verify and publish the same MOV without
 transcoding.
 

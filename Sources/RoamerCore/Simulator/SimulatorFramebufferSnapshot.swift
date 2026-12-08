@@ -24,7 +24,6 @@ final class SimulatorFramebufferSnapshot {
 
     private let surface: IOSurfaceRef
     private let input: CVPixelBuffer
-    private let pool: CVPixelBufferPool
     private let transfer: VTPixelTransferSession
     private(set) var concurrentWrites = 0
     private(set) var poolExhaustions = 0
@@ -76,16 +75,6 @@ final class SimulatorFramebufferSnapshot {
         CVBufferSetAttachment(source, kCVImageBufferColorPrimariesKey, format.colorPrimaries as CFString, .shouldPropagate)
         CVBufferSetAttachment(source, kCVImageBufferTransferFunctionKey, format.transferFunction as CFString, .shouldPropagate)
 
-        var targetPool: CVPixelBufferPool?
-        try Self.check(CVPixelBufferPoolCreate(kCFAllocatorDefault, nil, [
-            kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
-            kCVPixelBufferWidthKey: width,
-            kCVPixelBufferHeightKey: height,
-            kCVPixelBufferIOSurfacePropertiesKey: [:],
-        ] as CFDictionary, &targetPool), "创建录制像素池")
-        guard let targetPool else { throw RoamerError.message("未生成录制像素池") }
-        pool = targetPool
-
         var session: VTPixelTransferSession?
         try Self.check(VTPixelTransferSessionCreate(allocator: kCFAllocatorDefault, pixelTransferSessionOut: &session),
                        "创建原生像素转换")
@@ -105,7 +94,7 @@ final class SimulatorFramebufferSnapshot {
 
     /// Returns nil on a concurrent surface write or bounded pool exhaustion.
     /// Re-observing an unchanged seed can reuse the last immutable snapshot.
-    func capture() throws -> Frame? {
+    func capture(using pool: CVPixelBufferPool) throws -> Frame? {
         var seed: UInt32 = 0
         try Self.check(IOSurfaceLock(surface, .readOnly, &seed), "锁定 framebuffer 读访问")
         defer { IOSurfaceUnlock(surface, .readOnly, nil) }
@@ -134,6 +123,11 @@ final class SimulatorFramebufferSnapshot {
         lastSeed = seed
         lastPixels = pixels
         return Frame(pixels: pixels, hostTime: hostTime, seed: seed)
+    }
+
+    func releaseCachedFrame() {
+        lastPixels = nil
+        lastSeed = nil
     }
 
     // The displayed frame may remain valid across a delayed first audio callback.

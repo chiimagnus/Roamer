@@ -183,17 +183,49 @@ final class SimulatorRecordingTests: XCTestCase {
         let source = try makeSurface(width: 320, height: 180)
         try paint(source, value: 16)
         let snapshot = try makeSnapshot(source, options: .init(maximumWidth: 160, maximumHeight: 90))
-        let first = try XCTUnwrap(snapshot.capture())
-        let repeatFrame = try XCTUnwrap(snapshot.capture())
+        let encoder = SimulatorVideoEncoder {}
+        defer {
+            snapshot.releaseCachedFrame()
+            XCTAssertNoThrow(try encoder.close())
+        }
+        let pool = try encoder.prepare(snapshot: snapshot, codec: .hevc)
+        let first = try XCTUnwrap(snapshot.capture(using: pool))
+        XCTAssertEqual(CVPixelBufferGetPixelFormatType(first.pixels), kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)
+        let repeatFrame = try XCTUnwrap(snapshot.capture(using: pool))
         XCTAssertTrue(first.pixels === repeatFrame.pixels)
         XCTAssertEqual(CVPixelBufferGetWidth(first.pixels), 160)
         XCTAssertEqual(CVPixelBufferGetHeight(first.pixels), 90)
         let initial = luminance(first.pixels)
         try paint(source, value: 220)
-        let second = try XCTUnwrap(snapshot.capture())
+        let second = try XCTUnwrap(snapshot.capture(using: pool))
         XCTAssertFalse(first.pixels === second.pixels)
         XCTAssertEqual(luminance(first.pixels), initial)
         XCTAssertGreaterThan(luminance(second.pixels), initial + 100)
+    }
+
+    func testNativeEncoderPoolRetainsBoundedImmutableSnapshots() throws {
+        let source = try makeSurface(width: 160, height: 90)
+        let snapshot = try makeSnapshot(source, options: .init())
+        let encoder = SimulatorVideoEncoder {}
+        defer {
+            snapshot.releaseCachedFrame()
+            XCTAssertNoThrow(try encoder.close())
+        }
+        let pool = try encoder.prepare(snapshot: snapshot, codec: .hevc)
+        var frames: [SimulatorFramebufferSnapshot.Frame] = []
+        for i in 0..<8 {
+            try paint(source, value: UInt8(20 + i * 20))
+            frames.append(try XCTUnwrap(snapshot.capture(using: pool)))
+        }
+        let first = luminance(frames[0].pixels)
+        try paint(source, value: 220)
+        XCTAssertNil(try snapshot.capture(using: pool))
+        XCTAssertEqual(snapshot.poolExhaustions, 1)
+        XCTAssertEqual(luminance(frames[0].pixels), first)
+        frames.removeAll()
+        snapshot.releaseCachedFrame()
+        let recovered = try XCTUnwrap(snapshot.capture(using: pool))
+        XCTAssertGreaterThan(luminance(recovered.pixels), first + 100)
     }
 
     func testNativeAndCompactDimensionsAndCadence() throws {
@@ -242,16 +274,43 @@ final class SimulatorRecordingTests: XCTestCase {
         }
     }
 
+    func testEncoderPreparationDeadlineDoesNotWaitForStalledNativeQueue() throws {
+        let snapshot = try makeSnapshot(makeSurface(width: 160, height: 90), options: .init())
+        let nativeQueue = DispatchQueue(label: "test.encoder-preparation-stall")
+        let entered = DispatchSemaphore(value: 0)
+        let resume = DispatchSemaphore(value: 0)
+        nativeQueue.async {
+            entered.signal()
+            resume.wait()
+        }
+        defer { resume.signal() }
+        XCTAssertEqual(entered.wait(timeout: .now() + .seconds(2)), .success)
+        let encoder = SimulatorVideoEncoder(nativeQueue: nativeQueue) {}
+        XCTAssertThrowsError(try encoder.prepare(snapshot: snapshot, codec: .hevc, deadline: .now())) {
+            XCTAssertTrue(String(describing: $0).contains("编码器准备超时"))
+        }
+        XCTAssertThrowsError(try encoder.close(deadline: .now()))
+        resume.signal()
+        let released = DispatchSemaphore(value: 0)
+        nativeQueue.async { released.signal() }
+        XCTAssertEqual(released.wait(timeout: .now() + .seconds(2)), .success)
+    }
+
     func testEncoderCleanupDeadlineDoesNotWaitForStalledNativeQueue() throws {
         let source = try makeSurface(width: 160, height: 90)
         try paint(source, value: 100)
         let snapshot = try makeSnapshot(source, options: .init())
-        let frame = try XCTUnwrap(snapshot.capture())
         let nativeQueue = DispatchQueue(label: "test.encoder-stall")
         let callback = DispatchSemaphore(value: 0)
-        let encoder = try SimulatorVideoEncoder(snapshot: snapshot, codec: .hevc, nativeQueue: nativeQueue) {
+        let encoder = SimulatorVideoEncoder(nativeQueue: nativeQueue) {
             callback.signal()
         }
+        var closeStarted = false
+        defer {
+            if !closeStarted { XCTAssertNoThrow(try encoder.close()) }
+        }
+        let pool = try encoder.prepare(snapshot: snapshot, codec: .hevc)
+        let frame = try XCTUnwrap(snapshot.capture(using: pool))
         // Establish a deterministic stalled native operation. No hardware
         // output or actual driver timing is used as the stall oracle.
         let entered = DispatchSemaphore(value: 0)
@@ -265,6 +324,7 @@ final class SimulatorRecordingTests: XCTestCase {
         encoder.submit(frame.pixels, at: .zero, duration: CMTime(value: 1, timescale: 30))
         encoder.beginDrain()
         XCTAssertEqual(encoder.outstanding, 1)
+        closeStarted = true
         XCTAssertThrowsError(try encoder.close(deadline: .now())) {
             XCTAssertTrue(String(describing: $0).contains("编码器释放超时"))
         }

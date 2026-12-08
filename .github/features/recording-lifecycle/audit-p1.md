@@ -95,8 +95,19 @@
 
 ## 2026-12-09 录制结束根因修复与复验
 
-- 修复前追加排空状态诊断：H.264/HEVC 动态录像在 5 个未返回编码任务时仍有 7/8 个待提交帧，音频及压缩视频队列均为空，原生 drain 尚未启动；静止 HEVC 则在 drain 启动后仍等待一个未返回帧。失败清理的进程栈停在 `VTCompressionSessionInvalidate` 的同步 XPC，编码服务栈停在条件变量等待。日志：`.build/drain-diagnostic-red.log`、`.build/drain-diagnostic-sample.txt`、`.build/drain-diagnostic-encoder-sample.txt`。
-- 排除 Roamer、Simulator 和 MOV writer 后，直接 VideoToolbox 硬件编码仍偶发阻塞。2 codecs × 3 尺寸 × 3 参数组合的独立探针 7/18 通过，11/18 超过 8 s；两种公开回调接口 6/12 通过，6/12 超过 10 s。原生调用阻塞不等于已证明芯片损坏或永久挂起；移除 delay 参数、最小属性集与更换回调接口均未消除现象。探针及日志：`.build/drain-probe/`。
+- 修复前追加排空状态诊断：H.264/HEVC 动态录像在 5 个未返回编码任务时仍有 7/8 个待提交帧，音频及压缩视频队列均为空，原生 drain 尚未启动；静止 HEVC 则在 drain 启动后仍等待一个未返回帧。失败清理的进程栈停在 `VTCompressionSessionInvalidate` 的同步 XPC，编码服务栈停在条件变量等待。临时诊断日志与栈采样已提炼为本记录。
+- 排除 Roamer、Simulator 和 MOV writer 后，直接 VideoToolbox 硬件编码仍偶发阻塞。2 codecs × 3 尺寸 × 3 参数组合的独立探针 7/18 通过，11/18 超过 8 s；两种公开回调接口 6/12 通过，6/12 超过 10 s。原生调用阻塞不等于已证明芯片损坏或永久挂起；移除 delay 参数、最小属性集与更换回调接口均未消除现象。临时探针的结果已提炼为本记录。
 - 录制结束时提交有限剩余帧后再 drain；音频与视频分别在各自队列排空后结束输入。编码提交、排空、释放在独立串行队列有序执行，编码失败直接传播，释放超时不阻塞 writer 或冒充成功。未增加缓存、延长原有 drain 时限、重复帧、改用软件编码或修改相机方案。原生初始化调用与永久系统故障仍非完全可控。
-- Debug 全量 183/183 通过（包括原失败用例和新增可控编码队列阻塞测试），Release 构建通过；Release 全量 182/183 用例通过，`testHEVCLiveMovieContainsMovingPixelsAndPCM` 仍出现原生释放超时（同一用例两条失败断言），进程正常退出。日志：`.build/drain-final-debug.log`、`.build/drain-final-release.log`、`.build/drain-final-release-tests.log`。不判定全量 Release 已绿。
+- Debug 全量 183/183 通过（包括原失败用例和新增可控编码队列阻塞测试），Release 构建通过；Release 全量 182/183 用例通过，`testHEVCLiveMovieContainsMovingPixelsAndPCM` 仍出现原生释放超时（同一用例两条失败断言），进程正常退出。上述为该提交的实际退出结果。不判定全量 Release 已绿。
 - 独立 visionOS 27.2 设备、Release CLI、`verify-recording.py` 实录 18 s：720p24 430/432 帧（23.89 FPS），原生 4K60 997/1080 帧（55.39 FPS）。两次均正常完成、音画 18 s、PCM 3,456,000 bytes 解码逐字节一致、初始/迟发音源隔离及路由不变；采集队列掉帧、像素池耗尽与 writer 回压均为零。原生模式仍未稳定达到 60 FPS，非同负载画质对照。证据目录 `.build/acceptance/drain-fix-1796751812/`，两份原始 MOV 分别为 `compact/capture/recording.mov`（3,944,544 bytes）与 `native/capture/recording.mov`（11,560,175 bytes），各模式的 `verification.json` 保留完整测量。本轮不提交大体积录像、不替换安装版本、不干预其它 Simulator 或编码服务。
+
+
+## 2026-12-09 原生编码像素池与完整会话所有权复验
+
+- 追溯 `96e91e8`、`ee22d22`、`283c31d`、`47cc2c4` 与当前 CLI → recording → audio tap → movie → encoder/packet writer：此前在独立像素池中分配 NV12 输入，编码会话仍在 writer 队列创建和预热。Apple 的 [VTCompressionSessionCreate](https://developer.apple.com/documentation/videotoolbox/vtcompressionsessioncreate%28allocator%3Awidth%3Aheight%3Acodectype%3Aencoderspecification%3Aimagebufferattributes%3Acompresseddataallocator%3Aoutputcallback%3Arefcon%3Acompressionsessionout%3A%29) 和 [VTCompressionSessionGetPixelBufferPool](https://developer.apple.com/documentation/videotoolbox/vtcompressionsessiongetpixelbufferpool(_:)) 契约推荐会话原生源池，外部分配可能引入复制；未宣称零复制已由跟踪证明。
+- 隔离 VideoToolbox 探针，2 codecs × 2 源池 × 预热/不预热 × 全部/指定时间戳排空，640×360 单帧、每组 3 会话：外部池 4/8、原生池 7/8 组通过，失败均超过 15 s 且集中于测试早段，无法排除宿主负载变化。进一步按固定种子交错运行 2 codecs × 4 尺寸 × 1/24 帧 × 2 池，每组两会话，32/32 组（64/64 会话）通过；单帧提交返回前已有编码回调：原生 16/16，外部 4/16；24 帧的平均已返回回调数分别 18 和 15.1875。不能由此断言原生池消除全部 Apple 服务阻塞或提升端到端吞吐。
+- 删除生产自建像素池，统一会话创建、配置、预热、提交、排空、释放到同一 nativeQueue；准备等待有明确期限，失败后仍由该 owner 释放部分初始化资源。捕获停止即释放预滚动及缓存，有限尾部一次提交、一次排空；移除重复排空状态。保留 8 个源像素缓冲的上限、硬件编码、色彩、PCM 整数时间窗、输出和失败契约；不增加软件后端、重试或共享系统服务重启。
+- Debug 与 Release 全量各 185/185，Release 构建通过；新增准备队列阻塞、原生池 8 帧容量/恢复及原画面不可变性回归通过，原两项超时测试通过。最后仅补充阻塞测试自身的提前失败清理，单项复验通过。原生阻塞可能仍发生，不能保证外部系统始终正常。
+- 独立 visionOS 27.2 设备、Release CLI、`verify-recording.py` 两次真实 18 s 有声隔离测试：720p24 425/432 帧（23.61 FPS），4K60 966/1080 帧（53.67 FPS）；双轨均为 18 s、PCM 3,456,000 bytes 逐字节一致、音源隔离和路由不变。两个模式均无源池耗尽与采集队列丢帧，writer 回压计数分别 596/0，RSS 采样峰值分别 45,584/46,576 KiB，原生 surface 写入冲突 102 次。帧率低于上次非同负载测试，不宣称性能提升或稳定 60 FPS。
+- 12/12 真实边界验收：HEVC/H.264 各单 PCM 样本、1 ms、20 ms、1.001 s，4K H.264 5 s/273 帧，1 FPS 3 s/3 帧；正常提前结束 512 PCM 样本且单视频帧；SIGINT 正确退出 1、双 failed、无最终 MOV；各成功件默认清除 WAV、无 partial，均清除清单预留文件。保留原始录制和测量：`.build/acceptance/drain-native-pool-1796752754/`，`compact/capture/recording.mov`（3,941,090 bytes）、`native/capture/recording.mov`（11,376,035 bytes）、各自 `verification.json`、`lifecycle/results.json` 及独立 `encoder-probe/` 源码/结果。清理两轮诊断临时程序、重复测试产物与任务专用设备，不删除上次原始录像。
+- 其它 macOS/SDK/runtime、强制硬件永久挂起、90 s 以上录制及完整动态曲目尚未在此版本重复验收；原生 60 FPS 性能门槛仍未通过，外部系统故障不能标记为永久解决。不影响当前用户设备、不替换已安装 CLI、不推送。
