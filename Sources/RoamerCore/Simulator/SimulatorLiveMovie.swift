@@ -56,7 +56,7 @@ final class SimulatorLiveMovie: @unchecked Sendable {
     // Owned exclusively by frameQueue. Keep actual preceding frames until the
     // first HAL timestamp is known; tiny recordings must not await a later frame.
     private var preRoll: [SimulatorFramebufferSnapshot.Frame] = []
-    private var prepared = false
+    private var capturePool: CVPixelBufferPool?
     private var primed = false
     private var lastCaptureTime: UInt64?
     private var lastSlot = -1
@@ -85,7 +85,7 @@ final class SimulatorLiveMovie: @unchecked Sendable {
     private var isReady = false
     private var finalizing = false
     private var videoFinished = false
-    private var encoderDrainStarted = false
+    private var audioFinished = false
     private var statistics = Statistics()
 
     init(
@@ -115,7 +115,7 @@ final class SimulatorLiveMovie: @unchecked Sendable {
     deinit { event.cancel(); sourceTimer.cancel() }
 
     func prepareAudio(_ stream: AudioStreamBasicDescription) throws {
-        try writerQueue.sync {
+        let (encoder, description) = try writerQueue.sync {
             try checkFailure()
             guard stream.mFormatID == kAudioFormatLinearPCM,
                   stream.mSampleRate >= 1, stream.mSampleRate <= Double(Int32.max),
@@ -132,10 +132,16 @@ final class SimulatorLiveMovie: @unchecked Sendable {
             ), "创建实时 PCM format description")
             guard let description else { throw RoamerError.message("未生成 PCM format description") }
             audioDescription = description
-            let writer = try AVAssetWriter(outputURL: outputURL, fileType: .mov)
-            encoder = try SimulatorVideoEncoder(snapshot: snapshot, codec: options.codec) { [weak self] in
+            let encoder = SimulatorVideoEncoder { [weak self] in
                 self?.event.add(data: 1)
             }
+            self.encoder = encoder
+            return (encoder, description)
+        }
+        let pool = try encoder.prepare(snapshot: snapshot, codec: options.codec)
+        try writerQueue.sync {
+            try checkFailure()
+            let writer = try AVAssetWriter(outputURL: outputURL, fileType: .mov)
             let audioSettings: [String: Any] = [
                 AVFormatIDKey: kAudioFormatLinearPCM,
                 AVSampleRateKey: stream.mSampleRate,
@@ -162,7 +168,7 @@ final class SimulatorLiveMovie: @unchecked Sendable {
             writer.startSession(atSourceTime: .zero)
         }
         try frameQueue.sync {
-            prepared = true
+            capturePool = pool
             try capturePreRoll()
         }
         guard preRollReady.wait(timeout: .now() + .seconds(5)) == .success else {
@@ -262,7 +268,7 @@ final class SimulatorLiveMovie: @unchecked Sendable {
 
     // Called on the native callback queue, not on the audio or encoder queue.
     func frameArrived() {
-        guard prepared else { return }
+        guard capturePool != nil else { return }
         do {
             try checkFailure()
             sourceNotifications += 1
@@ -316,7 +322,8 @@ final class SimulatorLiveMovie: @unchecked Sendable {
 
     private func captureSnapshot() throws -> SimulatorFramebufferSnapshot.Frame? {
         let start = AudioGetCurrentHostTime()
-        let frame = try snapshot.capture()
+        guard let capturePool else { throw RoamerError.message("录制源像素池尚未准备") }
+        let frame = try snapshot.capture(using: capturePool)
         maxSnapshotSeconds = max(maxSnapshotSeconds, Self.offset(AudioGetCurrentHostTime(), from: start))
         return frame
     }
@@ -422,7 +429,11 @@ final class SimulatorLiveMovie: @unchecked Sendable {
 
     private func consumeFrames(origin: UInt64, before end: CMTime? = nil) throws {
         guard let encoder else { throw RoamerError.message("实时录制没有视频编码器") }
-        while encoder.outstanding < 5,
+        // Capture has stopped at finish. The remaining raw frames are already
+        // bounded by the snapshot pool and input queue. Do not wait for an
+        // encoder callback before submitting the finite tail and requesting
+        // native completion: the encoder may still be buffering output.
+        while (end != nil || encoder.outstanding < 5),
               let frame = lock.withLock({ () -> TimedFrame? in
                   guard let first = audioState.framesPending.first else { return nil }
                   // A video frame cannot commit a duration beyond accepted PCM:
@@ -453,7 +464,7 @@ final class SimulatorLiveMovie: @unchecked Sendable {
     private func queueVideo(_ frame: TimedFrame, until end: CMTime) throws {
         guard end > frame.time else { return }
         guard let encoder else { throw RoamerError.message("实时录制没有视频编码器") }
-        try encoder.submit(frame.pixels, at: frame.time, duration: end - frame.time)
+        encoder.submit(frame.pixels, at: frame.time, duration: end - frame.time)
     }
 
     private func drainVideo() throws {
@@ -472,12 +483,20 @@ final class SimulatorLiveMovie: @unchecked Sendable {
 
     private func drainAudio() throws {
         guard let audioReceiver else { throw RoamerError.message("实时录制没有音频输入") }
+        guard !audioFinished else { return }
         while let sample = lock.withLock({ audioState.pending.first }) {
             guard try audioReceiver.appendImmediately(sample) else { return }
             lock.withLock {
                 audioState.queuedFrames -= UInt64(sample.sampleCount)
                 audioState.pending.removeFirst()
             }
+        }
+        // Each track announces EOF as soon as its own source and pending
+        // samples are exhausted. AVAssetWriter may hold the other track
+        // back while waiting for interleaving data from an unfinished input.
+        if lock.withLock({ audioState.ended && audioState.pending.isEmpty }) {
+            audioReceiver.finish()
+            audioFinished = true
         }
     }
 
@@ -491,48 +510,56 @@ final class SimulatorLiveMovie: @unchecked Sendable {
         let end = CMTime(value: Int64(frames), timescale: sampleRate)
         let deadline = ContinuousClock.now + .seconds(10)
         sourceTimer.cancel()
-        frameQueue.sync { prepared = false; preRoll.removeAll() }
+        stopFrameCapture()
         try sourceQueue.sync { try checkSource() }
         try writerQueue.sync {
             try checkFailure()
             finalizing = true
             event.cancel()
             guard let origin = lock.withLock({ audioState.ended ? audioState.origin : nil }),
-                  let writer, writer.status == .writing else {
+                  let writer, writer.status == .writing, let encoder else {
                 throw RoamerError.message("实时录制没有可结束的音画会话")
             }
             try consumeFrames(origin: origin, before: end)
-            guard pendingVideo != nil else {
+            guard let last = pendingVideo, last.time < end else {
                 throw RoamerError.message("实时录制没有可结束的视频帧")
             }
+            try queueVideo(last, until: end)
+            pendingVideo = nil
+            // Both producers have stopped, so the entire finite tail has
+            // been submitted. Drain exactly once after the last submission.
+            encoder.beginDrain()
         }
         while true {
             let drained = try writerQueue.sync {
                 try checkFailure()
-                guard let encoder, let origin = lock.withLock({ audioState.origin }) else {
+                guard let encoder else {
                     throw RoamerError.message("实时录制没有编码会话")
                 }
                 try drainVideo()
-                try consumeFrames(origin: origin, before: end)
-                if lock.withLock({ audioState.framesPending.isEmpty }), !encoderDrainStarted {
-                    if let pendingVideo, pendingVideo.time < end {
-                        try queueVideo(pendingVideo, until: end)
-                    }
-                    pendingVideo = nil
-                    encoder.beginDrain()
-                    encoderDrainStarted = true
-                }
-                try drainVideo()
-                if encoderDrainStarted, try encoder.drainCompleted(),
-                   encoder.outstanding == 0, videoQueue.isEmpty, !videoFinished {
+                if !videoFinished, try encoder.drainCompleted(),
+                   encoder.outstanding == 0, videoQueue.isEmpty {
                     videoReceiver?.finish()
                     videoFinished = true
                 }
                 try drainAudio()
-                return videoFinished && lock.withLock { audioState.pending.isEmpty }
+                return videoFinished && audioFinished
             }
             if drained { break }
-            guard ContinuousClock.now < deadline else { throw RoamerError.message("实时编码尾部无法排空") }
+            guard ContinuousClock.now < deadline else {
+                let detail = try writerQueue.sync {
+                    let queues = lock.withLock { (audioState.pending.count, audioState.queuedFrames, audioState.framesPending.count) }
+                    let done = try encoder?.drainCompleted() ?? false
+                    return [
+                        "encoderDrained=\(done)",
+                        "outstanding=\(encoder?.outstanding ?? -1) framesPending=\(queues.2)",
+                        "videoQueued=\(videoQueue.count) videoFinished=\(videoFinished) writtenVideo=\(statistics.videoFrames)",
+                        "audioPending=\(queues.0) audioFrames=\(queues.1) audioFinished=\(audioFinished)",
+                        "writerStatus=\(writer?.status.rawValue ?? -1)",
+                    ].joined(separator: " ")
+                }
+                throw RoamerError.message("实时编码尾部无法排空: \(detail)")
+            }
             try await Task.sleep(for: .milliseconds(5))
         }
         try writerQueue.sync {
@@ -540,7 +567,6 @@ final class SimulatorLiveMovie: @unchecked Sendable {
             guard statistics.videoFrames > 0, let writer else {
                 throw RoamerError.message("实时录制没有写入视频帧")
             }
-            audioReceiver?.finish()
             writer.endSession(atSourceTime: end)
             statistics.droppedVideoFrames = max(0, Int(ceil(end.seconds * Double(snapshot.framesPerSecond))) - statistics.videoFrames)
             statistics.maxAudioClockErrorSeconds = lock.withLock { audioState.maxClockError }
@@ -569,21 +595,33 @@ final class SimulatorLiveMovie: @unchecked Sendable {
             }
             try await Task.sleep(for: .milliseconds(5))
         }
-        return try writerQueue.sync {
+        let result = try writerQueue.sync {
             try checkFailure()
-            guard let writer, writer.status == .completed else {
+            guard let writer, writer.status == .completed, let encoder else {
                 throw writer?.error ?? RoamerError.message("实时 MOV 未完成")
             }
-            return statistics
+            self.encoder = nil
+            return (statistics, encoder)
+        }
+        try result.1.close()
+        try checkFailure()
+        return result.0
+    }
+
+    private func stopFrameCapture() {
+        frameQueue.sync {
+            capturePool = nil
+            preRoll.removeAll()
+            snapshot.releaseCachedFrame()
         }
     }
 
-    func cancel() {
+    func cancel() throws {
         requestInterruption()
         sourceTimer.cancel()
         sourceQueue.sync {}
-        frameQueue.sync { prepared = false; preRoll.removeAll() }
-        writerQueue.sync {
+        stopFrameCapture()
+        let detached = writerQueue.sync {
             event.cancel()
             if writer?.status == .writing { writer?.cancelWriting() }
             lock.withLock {
@@ -591,10 +629,13 @@ final class SimulatorLiveMovie: @unchecked Sendable {
                 audioState.queuedFrames = 0
                 audioState.framesPending.removeAll()
             }
-            encoder = nil
             pendingVideo = nil
             videoQueue.removeAll()
+            let detached = encoder
+            encoder = nil
+            return detached
         }
+        try detached?.close()
     }
 
     static func offset(_ time: UInt64, from origin: UInt64) -> Double {
