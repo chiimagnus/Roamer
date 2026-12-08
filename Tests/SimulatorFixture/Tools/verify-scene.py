@@ -21,6 +21,14 @@ assert {entity['name'] for entity in oracle['entities']} == {
 expected = {entity['id']: entity for entity in oracle['entities']}
 assert len(expected) == 5, 'duplicate fixture entity IDs'
 matched = set()
+fixture_root_id = next(entity['id'] for entity in oracle['entities']
+                       if entity['name'] == oracle['referenceSpace'])
+identity = [[float(column==row) for row in range(4)] for column in range(4)]
+
+
+def compose(parent, local):
+    return [[sum(parent[inner][row]*local[column][inner] for inner in range(4))
+             for row in range(4)] for column in range(4)]
 
 def matrix(properties):
     values = {prop['name']: prop['value']['associatedValue'] for prop in properties['elements']}
@@ -41,17 +49,32 @@ def compare(actual, wanted):
         if isinstance(left, list):compare(left, right)
         else:assert math.isclose(left, right, abs_tol=1e-5), (left, right)
 
-def visit(entity, parent_matrix):
+def visit(entity, parent_matrix, fixture_parent, published, native_ids):
     components = {component['name']: component for component in entity['components']['elements']}
     local = matrix(components['Transform']['properties'])
-    world = [[sum(parent_matrix[inner][row]*local[column][inner] for inner in range(4)) for row in range(4)] for column in range(4)]
-    identity = str(entity['id']['id'])
-    if identity in expected:
-        wanted = expected[identity]
-        matched.add(identity)
+    reference = compose(parent_matrix, local)
+    entity_id = str(entity['id']['id'])
+    assert entity_id not in native_ids, entity_id
+    native_ids.add(entity_id)
+    actual = published[entity_id]
+    assert actual['name'] == entity['name']
+    parent_id = entity.get('parentID')
+    assert actual.get('parentID') == (str(parent_id['id']) if parent_id else None)
+    compare(actual['localTransformColumns'], local)
+    compare(actual['referenceTransformColumns'], reference)
+    # The native capture includes platform-created ancestors outside the
+    # Fixture's RealityView content root. Its reference space is not the
+    # app oracle's world space. Check both absolute native composition and
+    # root-relative app geometry rather than assuming identical origins.
+    relative = identity if entity_id == fixture_root_id else (
+        compose(fixture_parent, local) if fixture_parent is not None else None)
+    if entity_id in expected:
+        wanted = expected[entity_id]
+        matched.add(entity_id)
         assert entity['name'] == wanted['name']
         compare(local, wanted['localTransformColumns'])
-        compare(world, wanted['worldTransformColumns'])
+        assert relative is not None, 'Fixture entity is outside its declared root'
+        compare(relative, wanted['sceneTransformColumns'])
         if 'ModelComponent' in components:
             properties = components['ModelComponent']['properties']['elements']
             mesh = next(prop['value']['associatedValue'] for prop in properties if prop['name']=='mesh')
@@ -59,24 +82,28 @@ def visit(entity, parent_matrix):
             points = {prop['name']:prop['value']['associatedValue'] for prop in bounds['value']['elements']}
             compare(points['min'],wanted['localBounds']['min'])
             compare(points['max'],wanted['localBounds']['max'])
-        print(entity['name'], 'native transform/bounds match oracle', world[3][:3])
-    for child in entity.get('children',{}).get('elements',[]):visit(child,world)
+        print(entity['name'], 'native transform/bounds match root-relative oracle', relative[3][:3])
+    for child in entity.get('children',{}).get('elements',[]):
+        visit(child, reference, relative, published, native_ids)
 
-identity = [[float(column==row) for row in range(4)] for column in range(4)]
 for capture in manifest['scenes']:
     assert capture['units'] == 'meters' and capture['sourceVersion'] == '2.0'
     native = plistlib.loads((directory / capture['nativeCapturePath']).read_bytes())
     configuration = plistlib.loads(native['internals']['sceneConfiguration'])
     assert configuration['bundleID'] == manifest['bundleID']
     scene = plistlib.loads(native['internals']['sceneDebugRepresentation'])
-    for entity in scene['entities']['elements']:visit(entity,identity)
+    published = {entity['id']: entity for entity in capture['entities']}
+    assert len(published) == len(capture['entities'])
+    native_ids = set()
+    for entity in scene['entities']['elements']:
+        visit(entity, identity, None, published, native_ids)
+    assert native_ids == set(published)
     for entity in capture['entities']:
         wanted = expected.get(entity['id'])
         if wanted is None:
             continue
         assert entity['name'] == wanted['name']
         compare(entity['localTransformColumns'], wanted['localTransformColumns'])
-        compare(entity['referenceTransformColumns'], wanted['worldTransformColumns'])
         if wanted['parent'] is not None:
             assert entity['parentID'] == wanted['parent']
         if 'localBounds' in wanted:
