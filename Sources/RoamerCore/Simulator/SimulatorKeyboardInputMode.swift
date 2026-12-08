@@ -25,7 +25,20 @@ package struct SimulatorKeyboardInputMode: Equatable, Sendable {
             let current = modes.first,
             !current.isEmpty
         else {
-            throw RoamerError.message("无法确认 Simulator 当前输入模式")
+            throw RoamerError.message(
+                "Simulator keyboard mode is not initialized or cannot be confirmed. Focus the intended field and initialize the keyboard with an intentional key event; inspect the resulting text before typing."
+            )
+        }
+
+        // On visionOS 27.2 the last-used record can update before
+        // KeyboardsCurrentAndNext when a native input-mode switch is made.
+        // It is not a substitute for the current record. Disagreement
+        // cannot establish which layout will receive the next key.
+        if let lastUsed = dictionary["KeyboardLastUsed"] as? String,
+           !lastUsed.isEmpty, lastUsed != current {
+            throw RoamerError.message(
+                "Simulator keyboard mode records disagree (current: \(current); last used: \(lastUsed)). Wait for the input-mode change to settle or inspect the focused field before retrying."
+            )
         }
 
         return SimulatorKeyboardInputMode(identifier: current)

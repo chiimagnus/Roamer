@@ -147,9 +147,10 @@ roamer help record
 
 head pose、窗口布局或场景发生变化后，应重新截图再取点。
 
-在原生视角下，注视和手势操作不会产生相机姿态覆盖。
-仅在确实需要改变视角时使用 `pose`。使用该命令后，可通过 `roamer handoff`
-恢复原生鼠标对准关系，保留视线标记。可先用 `roamer handoff --dry-run` 查看目标姿态。
+截图及原生视角下的注视、手势均不改变相机。
+仅在需要改变视角时使用 `pose`。相机被覆盖后，交还用户控制前必须对同一 Simulator
+执行 `roamer handoff`，保留原有视线标记状态。
+详见[相机控制与交接](docs/features/spatial-input.md#camera-control-and-handoff)。
 
 ## 当前限制
 

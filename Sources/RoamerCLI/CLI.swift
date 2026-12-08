@@ -235,7 +235,7 @@ struct CLI {
                 let inputMode = try simulator.keyboardInputMode(for: device)
                 guard inputMode.supportsVerifiedTextTyping else {
                     throw RoamerError.message(
-                        "roamer type supports only the verified visionOS English (US) input mode; current mode: \(inputMode.identifier). Switch input modes manually inside the Simulator. Roamer does not switch them automatically."
+                        "roamer type supports only the verified visionOS English (US) input mode; current mode: \(inputMode.identifier). Explicitly select English (US) inside the Simulator; key control+space may switch to another configured mode. Roamer does not switch modes automatically."
                     )
                 }
                 try SimulatorHIDController(device: device, interruption: interruption).typeText(plan)

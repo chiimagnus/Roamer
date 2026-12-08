@@ -22,8 +22,10 @@ If the CLI is missing, see the [installation guide](https://github.com/chiimagnu
   recordings for motion or A/V timing, actual measurements for performance.
   Follow the installed command's output, state, and lifecycle contracts.
 - Prefer the native viewpoint unless the task requires a camera change.
-  Follow the executable's advertised recovery contract; never hide the gaze
-  indicator or move the host pointer to simulate a successful recovery.
+  After an automation sequence that overrides the camera, restore native
+  control on the same device using the advertised recovery command
+  (`handoff` when available), including after recoverable failures.
+  Preserve the gaze indicator; do not move the host pointer to simulate recovery.
 - Verify actual app behavior, not just command success. Inspect uncertain
   results before retrying. Keep useful evidence and manage only resources
   owned by the current task.

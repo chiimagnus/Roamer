@@ -34,7 +34,7 @@ defines command discovery and the boundary between help, guides, and Skill.
 | Document | User capability | Update when |
 | --- | --- | --- |
 | [Simulator control](features/simulator-control.md) | Select a Simulator, launch or terminate Apps, reboot, take screenshots | Device, PID, boot, or display semantics change |
-| [Spatial input](features/spatial-input.md) | Gaze, gestures, head pose, Crown, gaze indicator | Projection, trajectories, or platform messages change |
+| [Spatial input](features/spatial-input.md) | Gaze, gestures, head pose, handoff, Crown, gaze indicator | Projection, trajectories, camera control, or platform messages change |
 | [Keyboard input](features/keyboard-input.md) | Key/type, modifiers, input mode, release | Key codes, characters, or focus semantics change |
 | [Accessibility](features/accessibility.md) | Observe/wait/press, AX data, deadline | AX reading, instance identity, or output structure changes |
 | [Debug overlay](features/debug-overlay.md) | Native render synchronization and restoration for observe --debug | Overlay, helper, synchronization, or restoration changes |

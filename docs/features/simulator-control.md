@@ -17,6 +17,8 @@ Owns `devices`, `status`, `screenshot`, `launch`, `terminate`, and `reboot`.
 - `screenshot` uses `simctl io <udid> screenshot` to capture the entire
   Simulator display, not an App-only image. The default output PNG is
   device-specific; use distinct explicit paths to preserve successive captures.
+  Capture leaves camera pose and gaze indicator visibility unchanged.
+  See [camera control and handoff](spatial-input.md#camera-control-and-handoff).
 - Reboot invalidates old head pose. State is scoped to the Simulator boot
   identifier, and a new boot uses the native-published camera pose.
 - Subprocess deadlines must cover both process exit and stdout/stderr drain;
