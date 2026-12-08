@@ -40,8 +40,13 @@ it does not enumerate physical Vision Pro devices. Device operations bind
 to a UDID; App observation and actions bind to the actual running PID.
 A successful `launch` does not imply AX readiness for `wait`.
 
-`SimulatorStateStore` persists only head pose needed across CLI invocations,
-bound to the device UDID and boot identifier. Reboot invalidates the old pose.
+`SimulatorStateStore` persists confirmed Roamer pose overrides and their native
+camera references, bound to the device UDID and boot identifier. Without an
+override, spatial input uses the native-published pose. Native camera changes
+and reboot invalidate overrides; interrupted delivery requires recovery.
+A per-device lock serializes updated Roamer HID writers across invocations.
+Device lookup has no input or indicator side effects. See
+[spatial input](features/spatial-input.md) for the handoff contract.
 Transient taps, debuggers, audio device objects, file handles, and helpers
 belong to the current operation and are not persisted in shared state.
 

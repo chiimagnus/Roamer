@@ -25,13 +25,16 @@ package struct SimulatorService: Sendable {
     private let stateStore: SimulatorStateStore
 
     package init() {
-        stateStore = SimulatorStateStore()
+        self.init(stateStore: SimulatorStateStore())
+    }
+
+    init(stateStore: SimulatorStateStore) {
+        self.stateStore = stateStore
     }
 
 
     package func bootedAVP(
-        deadline: DispatchTime? = nil,
-        showDefaultIndicator: Bool = true
+        deadline: DispatchTime? = nil
     ) throws -> SimulatorDevice {
         let result = try ProcessRunner.run(
             xcrun,
@@ -70,11 +73,7 @@ package struct SimulatorService: Sendable {
             let ids = matches.map(\.udid).joined(separator: ", ")
             throw RoamerError.message("发现多个已启动的 Apple Vision Pro Simulator：\(ids)")
         }
-        let device = matches[0]
-        if showDefaultIndicator {
-            _ = try SimulatorControlIndicator(udid: device.udid)
-        }
-        return device
+        return matches[0]
     }
 
 
@@ -161,28 +160,79 @@ package struct SimulatorService: Sendable {
     }
 
     package func reboot(_ device: SimulatorDevice) throws {
-        _ = try ProcessRunner.run(xcrun, ["simctl", "shutdown", device.udid])
-        _ = try ProcessRunner.run(xcrun, ["simctl", "boot", device.udid])
-        _ = try ProcessRunner.run(xcrun, ["simctl", "bootstatus", device.udid, "-b"])
-        _ = try SimulatorControlIndicator(udid: device.udid)
+        let boot = try bootIdentifier(for: device)
+        try stateStore.withInputLock(udid: device.udid) {
+            try verifyBoot(boot, for: device)
+            _ = try ProcessRunner.run(xcrun, ["simctl", "shutdown", device.udid])
+            _ = try ProcessRunner.run(xcrun, ["simctl", "boot", device.udid])
+            _ = try ProcessRunner.run(xcrun, ["simctl", "bootstatus", device.udid, "-b"])
+        }
+    }
+
+    package func withInputLock<T>(for device: SimulatorDevice, _ operation: () throws -> T) throws -> T {
+        let boot = try bootIdentifier(for: device)
+        return try stateStore.withInputLock(udid: device.udid) {
+            try verifyBoot(boot, for: device)
+            let result = try operation()
+            try verifyBoot(boot, for: device)
+            return result
+        }
     }
 
     package func headPose(for device: SimulatorDevice) throws -> HeadPose {
-        try stateStore.loadHeadPose(
-            udid: device.udid,
-            bootIdentifier: try bootIdentifier(for: device)
-        )
+        let boot = try bootIdentifier(for: device)
+        let nativePose = try nativeHeadPose(for: device)
+        try verifyBoot(boot, for: device)
+        return try stateStore.loadHeadPose(udid: device.udid, bootIdentifier: boot, nativePose: nativePose)
     }
 
-    package func saveHeadPose(
-        _ headPose: HeadPose,
-        for device: SimulatorDevice
-    ) throws {
-        try stateStore.saveHeadPose(
-            headPose,
-            udid: device.udid,
-            bootIdentifier: try bootIdentifier(for: device)
-        )
+    package func setHeadPose(_ pose: HeadPose, for device: SimulatorDevice) throws {
+        try applyHeadPose(pose, for: device)
+    }
+
+    /// Restore the last pose published by Device Hub, without changing its
+    /// state, the host pointer, or the native gaze indicator's visibility.
+    package func handoff(_ device: SimulatorDevice) throws {
+        try applyHeadPose(nil, for: device)
+    }
+
+    private func applyHeadPose(_ requestedPose: HeadPose?, for device: SimulatorDevice) throws {
+        try withInputLock(for: device) {
+            let boot = try bootIdentifier(for: device)
+            let runtime = try PrivateRuntime()
+            let bound = try runtime.resolveDevice(udid: device.udid)
+            let nativePose = try runtime.nativeHeadPose(device: bound)
+            let input = try SimulatorHIDController(udid: device.udid)
+            try verifyBoot(boot, for: device)
+            // A failed HID completion can still have delivered its event. Do
+            // not leave a previous pose marked valid if delivery is uncertain.
+            try stateStore.markHeadPoseUncertain(udid: device.udid, bootIdentifier: boot)
+            try input.setHeadPose(requestedPose ?? nativePose, showNativeIndicator: requestedPose != nil)
+            try verifyBoot(boot, for: device)
+            guard try runtime.nativeHeadPose(device: bound) == nativePose else {
+                throw RoamerError.message("Native camera moved during the pose operation; input state is uncertain. Run roamer handoff when native camera control is idle.")
+            }
+            try verifyBoot(boot, for: device)
+            if let requestedPose {
+                try stateStore.saveHeadPose(requestedPose, nativePose: nativePose, udid: device.udid, bootIdentifier: boot)
+            } else {
+                try stateStore.clearHeadPose(udid: device.udid)
+            }
+        }
+    }
+
+    package func nativeHeadPose(for device: SimulatorDevice) throws -> HeadPose {
+        let boot = try bootIdentifier(for: device)
+        let runtime = try PrivateRuntime()
+        let pose = try runtime.nativeHeadPose(device: runtime.resolveDevice(udid: device.udid))
+        try verifyBoot(boot, for: device)
+        return pose
+    }
+
+    private func verifyBoot(_ boot: String, for device: SimulatorDevice) throws {
+        guard try bootIdentifier(for: device) == boot else {
+            throw RoamerError.message("AVP Simulator boot changed during input; refresh the device and screenshot.")
+        }
     }
 
     func bootIdentifier(for device: SimulatorDevice) throws -> String {

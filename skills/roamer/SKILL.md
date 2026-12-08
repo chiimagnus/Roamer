@@ -19,6 +19,9 @@ If the CLI is missing, see the [installation guide](https://github.com/chiimagnu
 - Choose evidence according to the result: screenshots for static appearance,
   recordings for motion or A/V timing, actual measurements for performance.
   Follow the installed command's output, state, and lifecycle contracts.
+- Prefer the native viewpoint unless the task requires a camera change.
+  Follow the executable's advertised recovery contract; never hide the gaze
+  indicator or move the host pointer to simulate a successful recovery.
 - Verify actual app behavior, not just command success. Inspect uncertain
   results before retrying. Keep useful evidence and manage only resources
   owned by the current task.

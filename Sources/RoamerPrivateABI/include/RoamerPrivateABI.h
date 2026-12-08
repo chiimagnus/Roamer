@@ -36,7 +36,11 @@ void *RoamerBuildPalomaCollection(
     bool pinchingRight,
     float rightHandX,
     float rightHandY,
-    float rightHandZ
+    float rightHandZ,
+    float handQuaternionX,
+    float handQuaternionY,
+    float handQuaternionZ,
+    float handQuaternionW
 );
 
 #ifdef __cplusplus

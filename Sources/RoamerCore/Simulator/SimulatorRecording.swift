@@ -268,7 +268,7 @@ package enum SimulatorRecordingCommand {
         options: SimulatorRecordingOptions
     ) async throws -> String {
         try SimulatorRecording.validateDuration(requestedDurationSeconds)
-        let device = try SimulatorService().bootedAVP(showDefaultIndicator: false)
+        let device = try SimulatorService().bootedAVP()
         let directory = try NewOutputDirectory.create(path: outputPath)
         let recording = try SimulatorRecording(
             device: device,

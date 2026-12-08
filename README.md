@@ -146,6 +146,11 @@ Do not substitute:
 If the head pose, window layout, or scene changes, take a new screenshot before choosing
 coordinates again.
 
+Gaze and gestures at the native viewpoint do not create a camera override.
+Only use `pose` when the viewpoint must change. After a Roamer pose override,
+`roamer handoff` restores native mouse alignment without hiding the gaze
+indicator. Preview the target with `roamer handoff --dry-run`.
+
 ## Current limits
 
 - Roamer controls Apple Vision Pro **Simulator**, not a physical Apple Vision Pro. A Mac Virtual

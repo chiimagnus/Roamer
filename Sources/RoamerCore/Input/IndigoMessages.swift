@@ -66,13 +66,17 @@ final class IndigoMessages {
     }
 
     func collection(
-        gazeRay: GazeRay,
+        headPose: HeadPose,
+        gazeAngles: GazeAngles,
         pinchingLeft: Bool = false,
         leftHandPose: HandPose = .selection,
         pinchingRight: Bool = false,
         rightHandPose: HandPose = .selection
     ) throws -> UnsafeMutableRawPointer {
         let build = try runtime.xrosSymbol("IndigoHIDMessageForPalomaCollection")
+        let gazeRay = headPose.gazeRay(for: gazeAngles)
+        let leftWorld = headPose.worldHandPosition(leftHandPose)
+        let rightWorld = headPose.worldHandPosition(rightHandPose)
 
         guard
             let message = RoamerBuildPalomaCollection(
@@ -85,13 +89,17 @@ final class IndigoMessages {
                 gazeRay.directionY,
                 gazeRay.directionZ,
                 pinchingLeft,
-                leftHandPose.x,
-                leftHandPose.y,
-                leftHandPose.z,
+                leftWorld.x,
+                leftWorld.y,
+                leftWorld.z,
                 pinchingRight,
-                rightHandPose.x,
-                rightHandPose.y,
-                rightHandPose.z
+                rightWorld.x,
+                rightWorld.y,
+                rightWorld.z,
+                headPose.quaternionX,
+                headPose.quaternionY,
+                headPose.quaternionZ,
+                headPose.quaternionW
             )
         else {
             throw RoamerError.message("无法构造 Paloma collection HID 事件")

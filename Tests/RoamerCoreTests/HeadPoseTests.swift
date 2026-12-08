@@ -1,7 +1,46 @@
 import XCTest
+import simd
 @testable import RoamerCore
 
 final class HeadPoseTests: XCTestCase {
+    func testNativePosePreservesAllSixDegreesOfFreedom() throws {
+        let quaternion = simd_quatf(angle: 0.7, axis: simd_normalize(SIMD3<Float>(0.2, -0.5, 0.8)))
+        var transform = simd_float4x4(quaternion)
+        transform.columns.3 = SIMD4(-0.683427, 0.006607, 0.776844, 1)
+        let pose = try HeadPose.fromNativeTransform(transform)
+        XCTAssertEqual(pose.x, transform.columns.3.x)
+        XCTAssertEqual(pose.y, transform.columns.3.y)
+        XCTAssertEqual(pose.z, transform.columns.3.z)
+        let recovered = simd_quatf(ix: pose.quaternionX, iy: pose.quaternionY, iz: pose.quaternionZ, r: pose.quaternionW)
+        XCTAssertEqual(abs(simd_dot(recovered.vector, quaternion.vector)), 1, accuracy: 0.0001)
+        let ray = pose.gazeRay(for: GazeAngles(yaw: 0, pitch: 0))
+        let expectedDirection = quaternion.act(SIMD3<Float>(0, 0, -1))
+        XCTAssertEqual(ray.directionX, expectedDirection.x, accuracy: 0.0001)
+        XCTAssertEqual(ray.directionY, expectedDirection.y, accuracy: 0.0001)
+        XCTAssertEqual(ray.directionZ, expectedDirection.z, accuracy: 0.0001)
+    }
+
+    func testNativePoseRejectsInvalidMatricesWithoutGuessing() {
+        var invalid = [simd_float4x4()]
+        for value: Float in [.nan, .infinity] {
+            var matrix = matrix_identity_float4x4
+            matrix.columns.3.x = value
+            invalid.append(matrix)
+        }
+        var reflection = matrix_identity_float4x4
+        reflection.columns.0.x = -1
+        invalid.append(reflection)
+        var scaled = matrix_identity_float4x4
+        scaled.columns.1.y = 2
+        invalid.append(scaled)
+        var nonAffine = matrix_identity_float4x4
+        nonAffine.columns.2.w = 1
+        invalid.append(nonAffine)
+        for matrix in invalid {
+            XCTAssertThrowsError(try HeadPose.fromNativeTransform(matrix))
+        }
+    }
+
     func testIdentityPose() throws {
         let pose = try HeadPose.make(
             x: 0,

@@ -5,7 +5,7 @@ import RoamerCore
 enum CLICommand: String, CaseIterable {
     case status, launch, wait, terminate, reboot
     case screenshot, observe, press, scene
-    case home, pose, crown, indicator, key, type, gaze, click
+    case home, pose, handoff, crown, indicator, key, type, gaze, click
     case longPress = "long-press"
     case doubleClick = "double-click"
     case drag, magnify, rotate
@@ -96,7 +96,11 @@ enum CLICommand: String, CaseIterable {
         Notes:
           Help and version do not require Xcode or a running Simulator.
           Use the help from the executable you actually run; installed releases may differ.
-          Ordinary device binding enables native Show Gaze Target (see indicator --help).
+          Spatial gaze, gesture and pose commands enable native Show Gaze Target.
+          Read-only device commands never change its visibility (see indicator --help).
+          Gaze and gestures at the native camera need no handoff.
+          After a separate pose override, use handoff before returning to manual control.
+          SIGINT/SIGTERM stop held input and attempt release; do not blindly replay it.
           For read-only device inventory: xcrun simctl list devices booted -j.
           Verify app behavior independently of command success.
         """
@@ -139,9 +143,8 @@ enum CLICommand: String, CaseIterable {
               UDID=<device-udid> on stdout.
 
             Notes:
-              Requires exactly one booted AVP Simulator. Ordinary binding enables
-              the native gaze indicator. Use xcrun simctl list devices booted -j
-              for inventory without this side effect.
+              Requires exactly one booted AVP Simulator. Read-only; does not
+              change native gaze target visibility.
             """)
         case .launch:
             .init(summary: "Launch or activate an installed app", arguments: "<bundle-id>", body: """
@@ -279,8 +282,23 @@ enum CLICommand: String, CaseIterable {
               roamer pose 0 0 0 0 0 0
 
             Notes:
-              Absolute pose, persisted for this Simulator boot after success.
-              Reboot invalidates it. Take a new screenshot after moving the view.
+              Absolute guest camera override, independent of Device Hub's camera.
+              Active for this boot until handoff or a new native camera pose
+              is published. Take a fresh screenshot. Only change pose when
+              a different viewpoint is needed; gaze and gestures do not
+              require it. Use roamer handoff to restore native camera alignment.
+            """)
+        case .handoff:
+            .init(summary: "Restore the native mouse-control camera pose",
+                  arguments: "[--dry-run]", options: "  --dry-run     Print the native target pose as JSON without changing input or state.", body: """
+            Notes:
+              Restore the last camera pose published by Device Hub and discard
+              Roamer's pose override. The view may move back to the manual camera
+              position. Gaze target visibility is unchanged. Move the mouse in
+              Device Hub to resume its native gaze; Roamer never moves it for you.
+              Run once at the end of an automation sequence that changes pose.
+              Do not operate the manual camera simultaneously with this command.
+              Verify manual gaze and click alignment independently.
             """)
         case .crown:
             .init(summary: "Adjust immersion with the Digital Crown", arguments: "<delta>", body: """
@@ -299,7 +317,10 @@ enum CLICommand: String, CaseIterable {
             .init(summary: "Toggle the native gaze target", arguments: "<on|off>", body: """
             Notes:
               Controls native XROS Show Gaze Target, not a custom overlay.
-              off is temporary; the next ordinary device binding enables it.
+              Gaze, gesture and pose commands enable the indicator automatically
+              after validating their arguments. Other commands preserve visibility.
+              This changes visibility only; it does not synchronize Device Hub's
+              mouse, gaze or camera state.
             """)
         case .key:
             .init(summary: "Send a keyboard key or chord", arguments: "<key|modifier+key>", body: """

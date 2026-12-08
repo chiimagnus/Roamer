@@ -11,7 +11,7 @@ Owns `status`, `screenshot`, `launch`, `terminate`, and `reboot`.
 - `screenshot` uses `simctl io <udid> screenshot` to capture the entire
   Simulator display, not an App-only image.
 - Reboot invalidates old head pose. State is scoped to the Simulator boot
-  identifier, and a new boot starts at identity.
+  identifier, and a new boot uses the native-published camera pose.
 - Subprocess deadlines must cover both process exit and stdout/stderr drain;
   descendants holding pipes must not cause indefinite waits.
 - Do not activate Simulator.app, Device Hub, or host UI to control devices.
