@@ -36,7 +36,8 @@ screenshot, and geometry debug views.
 
 - `localTransformColumns` is the entity-local transform.
   `referenceTransformColumns` composes the parent chain into the scene's
-  reference transform.
+  reference transform, including platform-created ancestor transforms.
+  That native reference is not necessarily the App's world or content root.
 - `localModelBounds` comes only from the entity's own
   `ModelComponent.mesh.bounds`, not aggregate subtree bounds or collision shape.
 - Each native scene has its own reference space; multiple scenes are not
@@ -59,7 +60,9 @@ or previous successful captures.
 ## Verification
 
 Compare production `scene.json` with the independent `spatial.json` oracle.
-Verify parent transforms, zero-thickness planes, model-local bounds, changed
+Verify raw-to-published parent composition including platform ancestors,
+then compare Fixture geometry in its declared content-root reference space.
+Do not assume that the two origins coincide. Verify zero-thickness planes, model-local bounds, changed
 entities, a new session after reopening, the index, and four geometry views.
 
 See [Testing and acceptance](../testing.md).
