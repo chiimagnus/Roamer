@@ -402,7 +402,11 @@ enum CLICommand: String, CaseIterable {
             Notes:
               Requires the verified visionOS English (US) input mode. Roamer
               does not switch input modes or paste through the host clipboard.
-              Confirm the actual receiving field and read back the text.
+              A fresh device may need an intentional key event in the focused
+              field before the system records its current mode. The explicit
+              key control+space chord can switch between configured modes;
+              verify the selected mode and resulting text before continuing.
+              Conflicting keyboard mode records are rejected.
             """)
         case .gaze:
             .init(summary: "Aim the gaze ray at a screenshot pixel", arguments: "<x-px> <y-px>", body: """

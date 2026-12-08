@@ -52,6 +52,23 @@ final class SimulatorKeyboardInputModeTests: XCTestCase {
         )
     }
 
+    func testDisagreeingKeyboardRecordsDoNotAuthorizeTyping() throws {
+        let english = "en_US@sw=QWERTY;hw=Automatic"
+        let pinyin = "zh_Hans-Pinyin@sw=Pinyin-Simplified;hw=Automatic"
+        for (current, lastUsed) in [(english, pinyin), (pinyin, english)] {
+            let data = try plistData([
+                "KeyboardsCurrentAndNext": [current, current],
+                "KeyboardLastUsed": lastUsed,
+            ])
+            XCTAssertThrowsError(try SimulatorKeyboardInputMode.decode(from: data))
+        }
+        let stable = try plistData([
+            "KeyboardsCurrentAndNext": [english, english, pinyin],
+            "KeyboardLastUsed": english,
+        ])
+        XCTAssertTrue(try SimulatorKeyboardInputMode.decode(from: stable).supportsVerifiedTextTyping)
+    }
+
     func testDecodesLiveDefaultsXMLExport() throws {
         let data = try PropertyListSerialization.data(
             fromPropertyList: ["KeyboardsCurrentAndNext": ["en_US@sw=QWERTY;hw=Automatic"]],
