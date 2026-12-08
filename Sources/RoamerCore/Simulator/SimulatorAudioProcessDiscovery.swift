@@ -10,6 +10,7 @@ struct SimulatorAudioSourceProcess: Codable, Equatable, Sendable {
 
 enum SimulatorAudioProcessDiscovery {
     static func captureStartSnapshot(for device: SimulatorDevice) throws -> [SimulatorAudioSourceProcess] {
+        try device.verifyBoot()
         let bootstrapPath = URL(fileURLWithPath: device.dataPath)
             .appendingPathComponent("var/run/launchd_bootstrap.plist")
             .path
@@ -23,6 +24,7 @@ enum SimulatorAudioProcessDiscovery {
         guard !sources.isEmpty else {
             throw RoamerError.message("当前 AVP Simulator 没有 CoreAudio process object；不会回退到系统全局音频")
         }
+        try device.verifyBoot()
         return sources.sorted {
             ($0.pid, $0.audioObjectID) < ($1.pid, $1.audioObjectID)
         }

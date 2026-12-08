@@ -2,9 +2,16 @@ import Foundation
 import RoamerCore
 
 struct CLI {
-    private let simulator = SimulatorService()
+    private let simulator: SimulatorService
 
-    func run(arguments: [String]) async throws {
+    static func run(arguments: [String]) async throws {
+        let selection = try CLICommand.parseTarget(arguments)
+        try await CLI(simulator: SimulatorService(
+            udid: selection.udid, deviceSetPath: selection.deviceSetPath
+        )).execute(arguments: selection.arguments, hasDeviceSelector: selection.udid != nil)
+    }
+
+    private func execute(arguments: [String], hasDeviceSelector: Bool) async throws {
         guard let first = arguments.first else {
             print(CLICommand.rootHelp)
             return
@@ -40,6 +47,13 @@ struct CLI {
         }
 
         switch command {
+        case .devices:
+            try requireCount(rest, 0, usage: command.usage)
+            guard !hasDeviceSelector else {
+                throw RoamerError.message("devices does not accept --device; use --device-set to select an inventory.")
+            }
+            print(try simulator.devicesJSON())
+
         case .status:
             try requireCount(rest, 0, usage: command.usage)
             let device = try simulator.bootedAVP()
@@ -53,12 +67,13 @@ struct CLI {
 
         case .audioStatus:
             try requireCount(rest, 0, usage: command.usage)
-            print(try SimulatorAudioStatus.current().json())
+            print(try SimulatorAudioStatus.current(simulator: simulator).json())
 
         case .audioCapture:
             try requireCount(rest, 2, usage: command.usage)
             let duration = try parseDouble(rest[0], name: "duration-sec")
             print(try SimulatorAudioCaptureCommand.run(
+                simulator: simulator,
                 requestedDurationSeconds: duration,
                 outputPath: rest[1]
             ))
@@ -70,6 +85,7 @@ struct CLI {
             let duration = try parseDouble(rest[0], name: "duration-sec")
             let options = try SimulatorRecordingOptions(arguments: Array(rest.dropFirst(2)))
             print(try await SimulatorRecordingCommand.run(
+                simulator: simulator,
                 requestedDurationSeconds: duration,
                 outputPath: rest[1],
                 options: options
@@ -79,8 +95,8 @@ struct CLI {
             guard rest.count <= 1 else {
                 throw RoamerError.message("Usage: \(command.usage)")
             }
-            let path = rest.first ?? CLICommand.defaultScreenshotPath
             let device = try simulator.bootedAVP()
+            let path = rest.first ?? device.defaultScreenshotPath
             try simulator.screenshot(path, from: device)
             print(path)
 
@@ -89,6 +105,7 @@ struct CLI {
                 throw RoamerError.message("Usage: \(command.usage)")
             }
             print(try SimulatorObservation.capture(
+                simulator: simulator,
                 bundleID: rest[0],
                 outputPath: rest[1],
                 debugVisualization: rest.count == 3
@@ -96,12 +113,12 @@ struct CLI {
 
         case .press:
             try requireCount(rest, 2, usage: command.usage)
-            try SimulatorAccessibility.press(bundleID: rest[0], nodeID: rest[1])
+            try SimulatorAccessibility.press(simulator: simulator, bundleID: rest[0], nodeID: rest[1])
             print("simulator accessibility press: ok")
 
         case .scene:
             try requireCount(rest, 2, usage: command.usage)
-            print(try SimulatorSceneSnapshot.capture(bundleID: rest[0], outputPath: rest[1]))
+            print(try SimulatorSceneSnapshot.capture(simulator: simulator, bundleID: rest[0], outputPath: rest[1]))
 
         case .launch:
             try requireCount(rest, 1, usage: command.usage)
@@ -118,7 +135,7 @@ struct CLI {
             let timeout = try rest.count == 2
                 ? parseDouble(rest[1], name: "timeout-sec")
                 : SimulatorAccessibility.defaultWaitTimeoutSeconds
-            let pid = try SimulatorAccessibility.wait(bundleID: rest[0], timeoutSeconds: timeout)
+            let pid = try SimulatorAccessibility.wait(simulator: simulator, bundleID: rest[0], timeoutSeconds: timeout)
             print("simulator accessibility ready: PID=\(pid)")
 
         case .terminate:
@@ -136,7 +153,7 @@ struct CLI {
             try requireCount(rest, 0, usage: command.usage)
             let device = try simulator.bootedAVP()
             try withInterruptibleInput(for: device) { interruption in
-                try SimulatorHIDController(udid: device.udid, interruption: interruption).home()
+                try SimulatorHIDController(device: device, interruption: interruption).home()
             }
             print("simulator home: ok")
 
@@ -183,7 +200,7 @@ struct CLI {
             let delta = try parseInt(rest[0], name: "delta")
             let device = try simulator.bootedAVP()
             try simulator.withInputLock(for: device) {
-                try SimulatorCrownController(udid: device.udid).rotate(delta: delta)
+                try SimulatorCrownController(device: device).rotate(delta: delta)
             }
             print("simulator crown: ok")
 
@@ -197,7 +214,7 @@ struct CLI {
             }
             let device = try simulator.bootedAVP()
             try simulator.withInputLock(for: device) {
-                _ = try SimulatorControlIndicator(udid: device.udid, visible: visible)
+                _ = try SimulatorControlIndicator(device: device, visible: visible)
             }
             print("simulator control indicator: \(visible ? "on" : "off")")
 
@@ -206,7 +223,7 @@ struct CLI {
             let chord = try KeyboardChord(rest[0])
             let device = try simulator.bootedAVP()
             try withInterruptibleInput(for: device) { interruption in
-                try SimulatorHIDController(udid: device.udid, interruption: interruption).keyChord(chord.usageCodes)
+                try SimulatorHIDController(device: device, interruption: interruption).keyChord(chord.usageCodes)
             }
             print("simulator key: ok")
 
@@ -221,7 +238,7 @@ struct CLI {
                         "roamer type supports only the verified visionOS English (US) input mode; current mode: \(inputMode.identifier). Switch input modes manually inside the Simulator. Roamer does not switch them automatically."
                     )
                 }
-                try SimulatorHIDController(udid: device.udid, interruption: interruption).typeText(plan)
+                try SimulatorHIDController(device: device, interruption: interruption).typeText(plan)
             }
             print("simulator type: ok")
 
@@ -387,7 +404,7 @@ struct CLI {
             let geometry = try simulator.displayGeometry(for: device)
             let headPose = try simulator.headPose(for: device)
             let input = try SimulatorHIDController(
-                udid: device.udid, headPose: headPose, interruption: interruption
+                device: device, headPose: headPose, interruption: interruption
             )
             try operation(input, geometry)
         }

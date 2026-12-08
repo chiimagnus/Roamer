@@ -3,10 +3,10 @@ import Foundation
 package final class SimulatorCrownController {
     private let remote: VirtualHeadsetRemoteMessaging
 
-    package init(udid: String) throws {
+    package init(device: SimulatorDevice) throws {
         let runtime = try PrivateRuntime()
-        let device = try runtime.resolveDevice(udid: udid)
-        remote = try runtime.makeVirtualHeadsetRemoteService(device: device)
+        let nativeDevice = try runtime.resolveDevice(device)
+        remote = try runtime.makeVirtualHeadsetRemoteService(device: nativeDevice)
     }
 
     init(remote: VirtualHeadsetRemoteMessaging) {

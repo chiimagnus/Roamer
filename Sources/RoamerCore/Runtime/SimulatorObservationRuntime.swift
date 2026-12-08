@@ -70,11 +70,11 @@ private final class AccessibilityBridge: NSObject {
 
 enum SimulatorObservationRuntime {
     static func readAccessibility(
-        udid: String,
+        device: SimulatorDevice,
         pid: Int32,
         deadline: DispatchTime? = nil
     ) throws -> [AccessibilityNode] {
-        try withTranslationRoot(udid: udid, pid: pid, deadline: deadline) { bridge, root, requestClass in
+        try withTranslationRoot(device: device, pid: pid, deadline: deadline) { bridge, root, requestClass in
             var pending = [root]
             var visited = Set<String>()
             var nodes: [AccessibilityNode] = []
@@ -114,9 +114,9 @@ enum SimulatorObservationRuntime {
         }
     }
 
-    static func press(udid: String, pid: Int32, objectID: UInt64) throws {
+    static func press(device: SimulatorDevice, pid: Int32, objectID: UInt64) throws {
         let targetIdentity = "\(pid):\(objectID)"
-        try withTranslationRoot(udid: udid, pid: pid, deadline: nil) { bridge, root, requestClass in
+        try withTranslationRoot(device: device, pid: pid, deadline: nil) { bridge, root, requestClass in
             var pending = [root]
             var visited = Set<String>()
             while let element = pending.popLast() {
@@ -152,14 +152,14 @@ enum SimulatorObservationRuntime {
     }
 
     private static func withTranslationRoot<T>(
-        udid: String,
+        device: SimulatorDevice,
         pid: Int32,
         deadline: DispatchTime?,
         _ body: (AccessibilityBridge, NSObject, AnyObject) throws -> T
     ) throws -> T {
         try requireBeforeDeadline(deadline)
         let runtime = try PrivateRuntime()
-        let bridge = try AccessibilityBridge(device: runtime.resolveDevice(udid: udid), deadline: deadline)
+        let bridge = try AccessibilityBridge(device: runtime.resolveDevice(device), deadline: deadline)
         guard let translatorClass = NSClassFromString("AXPTranslator"),
               class_getClassMethod(translatorClass, NSSelectorFromString("sharedInstance")) != nil,
               let translator = (translatorClass as AnyObject)

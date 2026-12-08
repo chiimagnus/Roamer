@@ -35,7 +35,7 @@ enum SimulatorDebugOverlayRuntime {
         _ body: () throws -> Value
     ) throws -> (value: Value, state: SimulatorDebugOverlayState) {
         try SimulatorSceneRuntime.requireUntracedRunningProcess(pid)
-        let lock = try acquireLock()
+        let lock = try acquireLock(device: device)
         defer {
             flock(lock, LOCK_UN)
             close(lock)
@@ -63,10 +63,11 @@ enum SimulatorDebugOverlayRuntime {
         let output = Pipe()
         let error = Pipe()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
-        process.arguments = ["simctl", "spawn", device.udid, helper.path, bundleID]
+        process.arguments = device.simctlArguments("spawn", [helper.path, bundleID])
         process.standardInput = input
         process.standardOutput = output
         process.standardError = error
+        try device.verifyBoot()
         try process.run()
 
         defer {
@@ -95,7 +96,7 @@ enum SimulatorDebugOverlayRuntime {
         )
 
         let bodyResult = Result {
-            try waitForDisplayFrame(udid: device.udid)
+            try waitForDisplayFrame(device: device)
             return try body()
         }
         let restoreResult = Result { () throws -> Void in
@@ -110,7 +111,7 @@ enum SimulatorDebugOverlayRuntime {
             guard restored.state == "restored" else {
                 throw RoamerError.message("原生调试覆盖层未确认恢复：\(restoredLine)")
             }
-            try waitForDisplayFrame(udid: device.udid)
+            try waitForDisplayFrame(device: device)
             try waitForExit(process, timeoutSeconds: 5)
             guard process.terminationStatus == 0 else {
                 throw RoamerError.message("原生调试覆盖层 helper 恢复后异常退出：\(process.terminationStatus)")
@@ -137,11 +138,11 @@ enum SimulatorDebugOverlayRuntime {
         }
     }
 
-    private static func waitForDisplayFrame(udid: String) throws {
+    private static func waitForDisplayFrame(device: SimulatorDevice) throws {
         let runtime = try PrivateRuntime()
-        guard let device = try runtime.resolveDevice(udid: udid) as? NSObject,
-              device.responds(to: NSSelectorFromString("io")),
-              let io = device.perform(NSSelectorFromString("io"))?.takeUnretainedValue() as? NSObject,
+        guard let nativeDevice = try runtime.resolveDevice(device) as? NSObject,
+              nativeDevice.responds(to: NSSelectorFromString("io")),
+              let io = nativeDevice.perform(NSSelectorFromString("io"))?.takeUnretainedValue() as? NSObject,
               io.responds(to: NSSelectorFromString("ioPorts")),
               let ports = io.perform(NSSelectorFromString("ioPorts"))?.takeUnretainedValue() as? NSArray else {
             throw RoamerError.message("无法读取 Simulator 原生显示端口")
@@ -183,9 +184,9 @@ enum SimulatorDebugOverlayRuntime {
         }
     }
 
-    private static func acquireLock() throws -> Int32 {
+    private static func acquireLock(device: SimulatorDevice) throws -> Int32 {
         let path = FileManager.default.temporaryDirectory
-            .appendingPathComponent("roamer-simulator-debug-overlay.lock").path
+            .appendingPathComponent("roamer-simulator-debug-overlay-\(device.stateKey).lock").path
         let descriptor = open(path, O_CREAT | O_RDWR, 0o600)
         guard descriptor >= 0 else {
             throw RoamerError.message("无法创建 Simulator 调试覆盖层互斥锁")

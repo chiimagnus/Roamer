@@ -13,18 +13,18 @@ package final class SimulatorHIDController {
     private let interruption: InputInterruption
 
     package init(
-        udid: String,
+        device: SimulatorDevice,
         headPose: HeadPose = .identity,
         interruption: InputInterruption = InputInterruption()
     ) throws {
         self.interruption = interruption
         let runtime = try PrivateRuntime()
-        let device = try runtime.resolveDevice(udid: udid)
-        client = try runtime.makeSimulatorHIDClient(device: device)
+        let nativeDevice = try runtime.resolveDevice(device)
+        client = try runtime.makeSimulatorHIDClient(device: nativeDevice)
         messages = IndigoMessages(runtime: runtime)
         self.headPose = headPose
         showIndicator = {
-            _ = SimulatorControlIndicator(remote: try runtime.makeVirtualHeadsetRemoteService(device: device))
+            _ = SimulatorControlIndicator(remote: try runtime.makeVirtualHeadsetRemoteService(device: nativeDevice))
         }
     }
 

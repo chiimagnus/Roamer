@@ -67,8 +67,7 @@ package struct SimulatorSceneSnapshot: Encodable {
     let scenes: [SpatialScene]
     let layouts: [SceneDebugLayout]
 
-    package static func capture(bundleID: String, outputPath: String) throws -> String {
-        let simulator = SimulatorService()
+    package static func capture(simulator: SimulatorService, bundleID: String, outputPath: String) throws -> String {
         let device = try simulator.bootedAVP()
         let pid = try simulator.runningPID(bundleID, on: device)
         try SimulatorSceneRuntime.requireUntracedRunningProcess(pid)

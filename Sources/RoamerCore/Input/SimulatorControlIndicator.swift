@@ -3,10 +3,10 @@ import Foundation
 package final class SimulatorControlIndicator {
     private let remote: VirtualHeadsetRemoteMessaging
 
-    package init(udid: String, visible: Bool = true) throws {
+    package init(device: SimulatorDevice, visible: Bool = true) throws {
         let runtime = try PrivateRuntime()
-        let device = try runtime.resolveDevice(udid: udid)
-        remote = try runtime.makeVirtualHeadsetRemoteService(device: device)
+        let nativeDevice = try runtime.resolveDevice(device)
+        remote = try runtime.makeVirtualHeadsetRemoteService(device: nativeDevice)
         remote.setCursorVisible(visible)
     }
 

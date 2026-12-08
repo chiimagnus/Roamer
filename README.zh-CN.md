@@ -30,7 +30,7 @@ https://github.com/user-attachments/assets/90f9315e-2f72-4616-9bbd-629760b671a0
 - macOS 26.6+
 - Xcode 27+
 - visionOS 27+ Apple Vision Pro Simulator
-- 当前只启动一个 Apple Vision Pro Simulator
+- 执行设备操作时至少启动一个 Apple Vision Pro Simulator
 
 Roamer 依赖 Xcode / Simulator 私有接口，不支持更早的 Xcode 或 visionOS Simulator 版本。
 
@@ -56,6 +56,20 @@ swift build -c release
 
 AI 辅助 visionOS 调试与验收可将轻量的 [Roamer Skill](skills/roamer/)
 安装到 Agent 的 Skills 目录。它直接从已安装的 CLI 发现能力，不另行维护命令手册。
+
+## 选择 Simulator
+
+```bash
+roamer devices
+roamer --device "$UDID" status
+roamer --device "$UDID" screenshot /tmp/avp.png
+roamer --device-set "$DEVICE_SET" devices
+```
+
+从设备列表复制准确的 UDID。同时启动多台受支持的 Simulator 时，必须指定
+`--device`。使用独立的 CoreSimulator Device Set 时，在命令前同时指定
+`--device-set "$DEVICE_SET"`。同一自动化流程始终使用相同选择参数，不保存全局当前设备。
+下方未带选择参数的示例要求默认集合中只有一台符合条件的已启动 AVP。
 
 ## 快速开始
 

@@ -11,14 +11,17 @@ enum SimulatorSceneRuntime {
 
     static func capture(device: SimulatorDevice, bundleID: String, pid: Int32) throws -> [Data] {
         try requireUntracedRunningProcess(pid)
-        let container = try ProcessRunner.run("/usr/bin/xcrun", [
-            "simctl", "get_app_container", device.udid, bundleID, "data"
-        ]).stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+        let container = try device.runSimctl("get_app_container", [bundleID, "data"]).stdout.trimmingCharacters(in: .whitespacesAndNewlines)
         let appTemporary = URL(fileURLWithPath: container).appendingPathComponent("tmp").standardizedFileURL
         let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("roamer-scene-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: false,
                                                 attributes: [.posixPermissions: 0o700])
-        let result = Result { try runDebugger(pid: pid, scratch: scratch, appTemporary: appTemporary) }
+        let result = Result {
+            guard try SimulatorService().runningPID(bundleID, on: device) == pid else {
+                throw RoamerError.message("Scene capture target PID changed before attach")
+            }
+            return try runDebugger(pid: pid, scratch: scratch, appTemporary: appTemporary)
+        }
         var failures: [String] = []
         if case let .failure(error) = result { failures.append(String(describing: error)) }
         do { try requireUntracedRunningProcess(pid) }

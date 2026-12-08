@@ -14,6 +14,7 @@ final class SimulatorRecordingTests: XCTestCase {
 
         do {
             _ = try await SimulatorRecordingCommand.run(
+                simulator: SimulatorService(),
                 requestedDurationSeconds: 0,
                 outputPath: path,
                 options: try .init()

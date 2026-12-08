@@ -38,10 +38,10 @@ enum SimulatorAudioRouteRuntime {
     private static let hostDeviceProtocolName = "SimAudioHostDevice"
     private static let hostRoutePortIdentifier = "com.apple.CoreSimulator.Audio.HostRoute"
 
-    static func read(udid: String) throws -> Snapshot {
+    static func read(device: SimulatorDevice) throws -> Snapshot {
         let runtime = try PrivateRuntime()
-        let device = try runtime.resolveDevice(udid: udid)
-        let io = try PrivateRuntime.objectResult(device, selector: "io", owner: "SimDevice")
+        let nativeDevice = try runtime.resolveDevice(device)
+        let io = try PrivateRuntime.objectResult(nativeDevice, selector: "io", owner: "SimDevice")
         let portsValue = try PrivateRuntime.objectResult(io, selector: "ioPorts", owner: "SimDeviceIOClient")
         guard let ports = portsValue as? NSArray else {
             throw RoamerError.message("Simulator audio HostRoute 的 ioPorts 格式无效")

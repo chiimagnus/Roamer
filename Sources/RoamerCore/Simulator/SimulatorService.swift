@@ -1,8 +1,66 @@
+import CryptoKit
 import Foundation
 
 package struct SimulatorDevice: Sendable {
     package let udid: String
     package let dataPath: String
+    package let deviceSetPath: String?
+    let canonicalDataPath: String
+    let bootIdentifier: String
+    let stateKey: String
+
+    init(udid: String, dataPath: String, deviceSetPath: String? = nil) throws {
+        self.udid = udid
+        self.dataPath = dataPath
+        self.deviceSetPath = deviceSetPath
+        canonicalDataPath = URL(fileURLWithPath: dataPath).resolvingSymlinksInPath().standardizedFileURL.path
+        bootIdentifier = try Self.readBootIdentifier(dataPath: dataPath)
+
+        // Preserve default-set state. Custom identities follow the actual
+        // canonical data directory, not the caller's spelling of a device set.
+        let standard = URL(fileURLWithPath: SimulatorService.defaultDeviceSetPath)
+            .appendingPathComponent(udid).appendingPathComponent("data")
+            .resolvingSymlinksInPath().standardizedFileURL.path
+        if canonicalDataPath == standard {
+            stateKey = udid
+        } else {
+            let digest = SHA256.hash(data: Data(canonicalDataPath.utf8))
+            stateKey = "\(udid)-\(digest.map { String(format: "%02x", $0) }.joined())"
+        }
+    }
+
+    func simctlArguments(_ command: String, _ arguments: [String] = []) -> [String] {
+        SimulatorService.simctlArguments([command, udid] + arguments, deviceSetPath: deviceSetPath)
+    }
+
+    func runSimctl(_ command: String, _ arguments: [String] = [], deadline: DispatchTime? = nil) throws -> ProcessResult {
+        try verifyBoot()
+        let result = try ProcessRunner.run("/usr/bin/xcrun", simctlArguments(command, arguments), deadline: deadline)
+        try verifyBoot()
+        return result
+    }
+
+    func verifyBoot() throws {
+        guard try Self.readBootIdentifier(dataPath: dataPath) == bootIdentifier else {
+            throw RoamerError.message("AVP Simulator boot changed; refresh the device and screenshot.")
+        }
+    }
+
+    static func readBootIdentifier(dataPath: String) throws -> String {
+        let bootstrapPath = URL(fileURLWithPath: dataPath)
+            .appendingPathComponent("var/run/launchd_bootstrap.plist").path
+        let attributes = try FileManager.default.attributesOfItem(atPath: bootstrapPath)
+        guard let inode = attributes[.systemFileNumber] as? NSNumber,
+              let creationDate = attributes[.creationDate] as? Date else {
+            throw RoamerError.message("AVP Simulator boot identifier is incomplete")
+        }
+        return "\(inode.uint64Value):\(creationDate.timeIntervalSince1970)"
+    }
+
+    package var defaultScreenshotPath: String {
+        FileManager.default.temporaryDirectory
+            .appendingPathComponent("roamer-\(stateKey).png").path
+    }
 }
 
 package struct DisplayGeometry: Sendable, Equatable {
@@ -10,88 +68,137 @@ package struct DisplayGeometry: Sendable, Equatable {
     package let height: Double
 }
 
-private struct SimctlList: Decodable {
-    let devices: [String: [SimctlDevice]]
-}
+struct SimulatorInventory: Decodable {
+    private struct Entry: Decodable {
+        let udid: String
+        let dataPath: String
+        let deviceTypeIdentifier: String
+        let name: String
+        let state: String
+        let isAvailable: Bool
+    }
 
-private struct SimctlDevice: Decodable {
-    let udid: String
-    let dataPath: String
-    let deviceTypeIdentifier: String
+    struct Device: Encodable {
+        let udid: String
+        let name: String
+        let runtime: String
+        let state: String
+        let isAvailable: Bool
+        let isSupported: Bool
+    }
+
+    private let devices: [String: [Entry]]
+
+    private var avpEntries: [(runtime: String, entry: Entry)] {
+        devices.flatMap { runtime, entries in
+            entries.filter {
+                $0.deviceTypeIdentifier.hasPrefix("com.apple.CoreSimulator.SimDeviceType.Apple-Vision-Pro")
+            }.map { (runtime, $0) }
+        }.sorted { ($0.runtime, $0.entry.name, $0.entry.udid) < ($1.runtime, $1.entry.name, $1.entry.udid) }
+    }
+
+    private static func supports(_ runtime: String) -> Bool {
+        let prefix = "com.apple.CoreSimulator.SimRuntime.xrOS-"
+        guard runtime.hasPrefix(prefix),
+              let major = Int(runtime.dropFirst(prefix.count).split(separator: "-").first ?? "") else { return false }
+        return major >= 27
+    }
+
+    var listedDevices: [Device] {
+        avpEntries.map { runtime, entry in
+            Device(udid: entry.udid, name: entry.name, runtime: runtime, state: entry.state,
+                   isAvailable: entry.isAvailable, isSupported: Self.supports(runtime))
+        }
+    }
+
+    func select(udid: UUID?) throws -> (udid: String, dataPath: String) {
+        let entries = avpEntries
+        let candidates = entries.filter { runtime, entry in
+            entry.state == "Booted" && entry.isAvailable && Self.supports(runtime)
+        }
+        let matches = candidates.filter { _, entry in
+            udid == nil || UUID(uuidString: entry.udid) == udid
+        }
+        guard matches.count == 1, let entry = matches.first?.entry else {
+            if let udid {
+                let details = entries.filter { UUID(uuidString: $0.entry.udid) == udid }
+                    .map { "\($0.entry.name): \($0.entry.state), \($0.runtime), available=\($0.entry.isAvailable)" }
+                    .joined(separator: "; ")
+                throw RoamerError.message("Cannot bind exactly one booted, supported AVP Simulator for --device \(udid.uuidString). \(details.isEmpty ? "Device not found in this set." : details)")
+            }
+            if matches.isEmpty {
+                throw RoamerError.message("没有已启动且受支持的 Apple Vision Pro Simulator。Run roamer devices to inspect the device set.")
+            }
+            let ids = matches.map { "\($0.entry.name) (\($0.entry.udid))" }.joined(separator: ", ")
+            throw RoamerError.message("Multiple booted Apple Vision Pro Simulators: \(ids). Specify --device <udid>.")
+        }
+        guard let id = UUID(uuidString: entry.udid) else {
+            throw RoamerError.message("Simulator inventory returned an invalid UDID")
+        }
+        return (id.uuidString, entry.dataPath)
+    }
 }
 
 package struct SimulatorService: Sendable {
     private let xcrun = "/usr/bin/xcrun"
     private let stateStore: SimulatorStateStore
+    private let selectedUDID: UUID?
+    private let deviceSetPath: String?
 
-    package init() {
-        self.init(stateStore: SimulatorStateStore())
+    static var defaultDeviceSetPath: String {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Developer/CoreSimulator/Devices")
+            .resolvingSymlinksInPath().standardizedFileURL.path
     }
 
-    init(stateStore: SimulatorStateStore) {
+    package init(udid: UUID? = nil, deviceSetPath: String? = nil) {
+        self.init(stateStore: SimulatorStateStore(), udid: udid, deviceSetPath: deviceSetPath)
+    }
+
+    init(stateStore: SimulatorStateStore, udid: UUID? = nil, deviceSetPath: String? = nil) {
         self.stateStore = stateStore
+        self.selectedUDID = udid
+        self.deviceSetPath = deviceSetPath.map {
+            URL(fileURLWithPath: $0, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL.path
+        }
     }
 
+    static func simctlArguments(_ arguments: [String], deviceSetPath: String?) -> [String] {
+        ["simctl"] + (deviceSetPath.map { ["--set", $0] } ?? []) + arguments
+    }
 
-    package func bootedAVP(
-        deadline: DispatchTime? = nil
-    ) throws -> SimulatorDevice {
+    private func inventory(deadline: DispatchTime? = nil) throws -> SimulatorInventory {
         let result = try ProcessRunner.run(
-            xcrun,
-            ["simctl", "list", "devices", "booted", "-j"],
+            xcrun, Self.simctlArguments(["list", "devices", "-j"], deviceSetPath: deviceSetPath),
             deadline: deadline
         )
-
-        let inventory: SimctlList
         do {
-            inventory = try JSONDecoder().decode(
-                SimctlList.self,
-                from: Data(result.stdout.utf8)
-            )
+            return try JSONDecoder().decode(SimulatorInventory.self, from: Data(result.stdout.utf8))
         } catch {
             throw RoamerError.message("无法解析 simctl device 列表：\(error)")
         }
-
-        let matches = inventory.devices.values.flatMap { devices in
-            devices.compactMap { device -> SimulatorDevice? in
-                guard device.deviceTypeIdentifier.hasPrefix(
-                    "com.apple.CoreSimulator.SimDeviceType.Apple-Vision-Pro"
-                ) else {
-                    return nil
-                }
-                return SimulatorDevice(
-                    udid: device.udid,
-                    dataPath: device.dataPath
-                )
-            }
-        }
-
-        guard !matches.isEmpty else {
-            throw RoamerError.message("没有已启动的 Apple Vision Pro Simulator。")
-        }
-        guard matches.count == 1 else {
-            let ids = matches.map(\.udid).joined(separator: ", ")
-            throw RoamerError.message("发现多个已启动的 Apple Vision Pro Simulator：\(ids)")
-        }
-        return matches[0]
     }
 
+    package func devicesJSON() throws -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return String(decoding: try encoder.encode(inventory().listedDevices), as: UTF8.self)
+    }
+
+    package func bootedAVP(deadline: DispatchTime? = nil) throws -> SimulatorDevice {
+        let selected = try inventory(deadline: deadline).select(udid: selectedUDID)
+        return try SimulatorDevice(udid: selected.udid, dataPath: selected.dataPath, deviceSetPath: deviceSetPath)
+    }
 
     package func keyboardInputMode(
         for device: SimulatorDevice
     ) throws -> SimulatorKeyboardInputMode {
-        let output = try ProcessRunner.run(
-            xcrun,
-            ["simctl", "spawn", device.udid, "defaults", "export", "com.apple.keyboard.preferences", "-"]
-        ).stdout
+        let output = try device.runSimctl("spawn", ["defaults", "export", "com.apple.keyboard.preferences", "-"]).stdout
         return try SimulatorKeyboardInputMode.decode(from: Data(output.utf8))
     }
 
     package func displayGeometry(for device: SimulatorDevice) throws -> DisplayGeometry {
-        let output = try ProcessRunner.run(
-            xcrun,
-            ["simctl", "io", device.udid, "enumerate"]
-        ).stdout
+        let output = try device.runSimctl("io", ["enumerate"]).stdout
 
         var width: Double?
         var height: Double?
@@ -113,17 +220,11 @@ package struct SimulatorService: Sendable {
     }
 
     package func launch(_ bundleID: String, on device: SimulatorDevice) throws -> String {
-        try ProcessRunner.run(
-            xcrun,
-            ["simctl", "launch", device.udid, bundleID]
-        ).stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+        try device.runSimctl("launch", [bundleID]).stdout.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     package func terminate(_ bundleID: String, on device: SimulatorDevice) throws {
-        _ = try ProcessRunner.run(
-            xcrun,
-            ["simctl", "terminate", device.udid, bundleID]
-        )
+        _ = try device.runSimctl("terminate", [bundleID])
     }
 
     func runningPID(
@@ -131,11 +232,7 @@ package struct SimulatorService: Sendable {
         on device: SimulatorDevice,
         deadline: DispatchTime? = nil
     ) throws -> Int32 {
-        let output = try ProcessRunner.run(
-            xcrun,
-            ["simctl", "spawn", device.udid, "launchctl", "list"],
-            deadline: deadline
-        ).stdout
+        let output = try device.runSimctl("spawn", ["launchctl", "list"], deadline: deadline).stdout
         return try Self.runningPID(bundleID, in: output)
     }
 
@@ -160,30 +257,30 @@ package struct SimulatorService: Sendable {
     }
 
     package func reboot(_ device: SimulatorDevice) throws {
-        let boot = try bootIdentifier(for: device)
-        try stateStore.withInputLock(udid: device.udid) {
-            try verifyBoot(boot, for: device)
-            _ = try ProcessRunner.run(xcrun, ["simctl", "shutdown", device.udid])
-            _ = try ProcessRunner.run(xcrun, ["simctl", "boot", device.udid])
-            _ = try ProcessRunner.run(xcrun, ["simctl", "bootstatus", device.udid, "-b"])
+        try stateStore.withInputLock(udid: device.stateKey) {
+            try device.verifyBoot()
+            _ = try ProcessRunner.run(xcrun, device.simctlArguments("shutdown"))
+            _ = try ProcessRunner.run(xcrun, device.simctlArguments("boot"))
+            _ = try ProcessRunner.run(xcrun, device.simctlArguments("bootstatus", ["-b"]))
+            guard try SimulatorDevice.readBootIdentifier(dataPath: device.dataPath) != device.bootIdentifier else {
+                throw RoamerError.message("Simulator reboot did not establish a new boot")
+            }
+            try stateStore.clearHeadPose(udid: device.stateKey)
         }
     }
 
     package func withInputLock<T>(for device: SimulatorDevice, _ operation: () throws -> T) throws -> T {
-        let boot = try bootIdentifier(for: device)
-        return try stateStore.withInputLock(udid: device.udid) {
-            try verifyBoot(boot, for: device)
+        try stateStore.withInputLock(udid: device.stateKey) {
+            try device.verifyBoot()
             let result = try operation()
-            try verifyBoot(boot, for: device)
+            try device.verifyBoot()
             return result
         }
     }
 
     package func headPose(for device: SimulatorDevice) throws -> HeadPose {
-        let boot = try bootIdentifier(for: device)
         let nativePose = try nativeHeadPose(for: device)
-        try verifyBoot(boot, for: device)
-        return try stateStore.loadHeadPose(udid: device.udid, bootIdentifier: boot, nativePose: nativePose)
+        return try stateStore.loadHeadPose(udid: device.stateKey, bootIdentifier: device.bootIdentifier, nativePose: nativePose)
     }
 
     package func setHeadPose(_ pose: HeadPose, for device: SimulatorDevice) throws {
@@ -198,67 +295,36 @@ package struct SimulatorService: Sendable {
 
     private func applyHeadPose(_ requestedPose: HeadPose?, for device: SimulatorDevice) throws {
         try withInputLock(for: device) {
-            let boot = try bootIdentifier(for: device)
             let runtime = try PrivateRuntime()
-            let bound = try runtime.resolveDevice(udid: device.udid)
+            let bound = try runtime.resolveDevice(device)
             let nativePose = try runtime.nativeHeadPose(device: bound)
-            let input = try SimulatorHIDController(udid: device.udid)
-            try verifyBoot(boot, for: device)
+            let input = try SimulatorHIDController(device: device)
+            try device.verifyBoot()
             // A failed HID completion can still have delivered its event. Do
             // not leave a previous pose marked valid if delivery is uncertain.
-            try stateStore.markHeadPoseUncertain(udid: device.udid, bootIdentifier: boot)
+            try stateStore.markHeadPoseUncertain(udid: device.stateKey, bootIdentifier: device.bootIdentifier)
             try input.setHeadPose(requestedPose ?? nativePose, showNativeIndicator: requestedPose != nil)
-            try verifyBoot(boot, for: device)
+            try device.verifyBoot()
             guard try runtime.nativeHeadPose(device: bound) == nativePose else {
                 throw RoamerError.message("Native camera moved during the pose operation; input state is uncertain. Run roamer handoff when native camera control is idle.")
             }
-            try verifyBoot(boot, for: device)
+            try device.verifyBoot()
             if let requestedPose {
-                try stateStore.saveHeadPose(requestedPose, nativePose: nativePose, udid: device.udid, bootIdentifier: boot)
+                try stateStore.saveHeadPose(requestedPose, nativePose: nativePose, udid: device.stateKey, bootIdentifier: device.bootIdentifier)
             } else {
-                try stateStore.clearHeadPose(udid: device.udid)
+                try stateStore.clearHeadPose(udid: device.stateKey)
             }
         }
     }
 
     package func nativeHeadPose(for device: SimulatorDevice) throws -> HeadPose {
-        let boot = try bootIdentifier(for: device)
         let runtime = try PrivateRuntime()
-        let pose = try runtime.nativeHeadPose(device: runtime.resolveDevice(udid: device.udid))
-        try verifyBoot(boot, for: device)
+        let pose = try runtime.nativeHeadPose(device: runtime.resolveDevice(device))
+        try device.verifyBoot()
         return pose
     }
 
-    private func verifyBoot(_ boot: String, for device: SimulatorDevice) throws {
-        guard try bootIdentifier(for: device) == boot else {
-            throw RoamerError.message("AVP Simulator boot changed during input; refresh the device and screenshot.")
-        }
-    }
-
-    func bootIdentifier(for device: SimulatorDevice) throws -> String {
-        let bootstrapPath = URL(fileURLWithPath: device.dataPath)
-            .appendingPathComponent("var/run/launchd_bootstrap.plist")
-            .path
-        let attributes: [FileAttributeKey: Any]
-        do {
-            attributes = try FileManager.default.attributesOfItem(atPath: bootstrapPath)
-        } catch {
-            throw RoamerError.message("无法读取 AVP Simulator boot 标识：\(error)")
-        }
-
-        guard
-            let inode = attributes[.systemFileNumber] as? NSNumber,
-            let creationDate = attributes[.creationDate] as? Date
-        else {
-            throw RoamerError.message("AVP Simulator boot 标识不完整。")
-        }
-        return "\(inode.uint64Value):\(creationDate.timeIntervalSince1970)"
-    }
-
     package func screenshot(_ path: String, from device: SimulatorDevice) throws {
-        _ = try ProcessRunner.run(
-            xcrun,
-            ["simctl", "io", device.udid, "screenshot", path]
-        )
+        _ = try device.runSimctl("io", ["screenshot", path])
     }
 }

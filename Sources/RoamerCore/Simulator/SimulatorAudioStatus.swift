@@ -43,10 +43,9 @@ package struct SimulatorAudioStatus: Codable, Equatable {
         self.availableHostDevices = availableHostDevices
     }
 
-    package static func current() throws -> SimulatorAudioStatus {
-        let simulator = SimulatorService()
+    package static func current(simulator: SimulatorService) throws -> SimulatorAudioStatus {
         let device = try simulator.bootedAVP()
-        let snapshot = try SimulatorAudioRouteRuntime.read(udid: device.udid)
+        let snapshot = try SimulatorAudioRouteRuntime.read(device: device)
         return SimulatorAudioStatus(
             deviceUDID: device.udid,
             input: .init(
