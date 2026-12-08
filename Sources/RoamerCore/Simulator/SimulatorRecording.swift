@@ -263,12 +263,13 @@ final class SimulatorRecording: @unchecked Sendable {
 
 package enum SimulatorRecordingCommand {
     package static func run(
+        simulator: SimulatorService,
         requestedDurationSeconds: Double,
         outputPath: String,
         options: SimulatorRecordingOptions
     ) async throws -> String {
         try SimulatorRecording.validateDuration(requestedDurationSeconds)
-        let device = try SimulatorService().bootedAVP()
+        let device = try simulator.bootedAVP()
         let directory = try NewOutputDirectory.create(path: outputPath)
         let recording = try SimulatorRecording(
             device: device,

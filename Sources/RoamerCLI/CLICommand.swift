@@ -3,7 +3,7 @@ import RoamerCore
 
 /// The command identity used by dispatch, discovery, detailed help, and usage errors.
 enum CLICommand: String, CaseIterable {
-    case status, launch, wait, terminate, reboot
+    case devices, status, launch, wait, terminate, reboot
     case screenshot, observe, press, scene
     case home, pose, handoff, crown, indicator, key, type, gaze, click
     case longPress = "long-press"
@@ -31,13 +31,46 @@ enum CLICommand: String, CaseIterable {
         allCases.filter { $0.words.count == 1 }
     }
 
-    static let defaultScreenshotPath = "/tmp/avp-simulator.png"
     static let defaultLongPressMilliseconds = 700.0
     static let defaultGestureMilliseconds = 500.0
 
     private static let helpOptions = """
       -h, --help     Print help without executing the command.
     """
+
+    private static let targetOptions = """
+      --device <udid>       Select a booted AVP Simulator by exact UDID.
+      --device-set <path>   Use an existing CoreSimulator device set directory.
+    """
+
+    /// Global options are a prefix, so positional text and paths are never
+    /// reinterpreted as device selectors. No lookup is needed for help.
+    static func parseTarget(_ arguments: [String]) throws -> (arguments: [String], udid: UUID?, deviceSetPath: String?) {
+        var index = 0
+        var udid: UUID?
+        var deviceSetPath: String?
+        while index < arguments.count {
+            let option = arguments[index]
+            guard option == "--device" || option == "--device-set" else { break }
+            guard index + 1 < arguments.count, !arguments[index + 1].isEmpty,
+                  !arguments[index + 1].hasPrefix("--") else {
+                throw RoamerError.message("\(option) requires a value")
+            }
+            let value = arguments[index + 1]
+            if option == "--device" {
+                guard udid == nil else { throw RoamerError.message("Specify --device only once") }
+                guard let id = UUID(uuidString: value) else {
+                    throw RoamerError.message("--device requires an exact Simulator UDID, not a name or booted alias")
+                }
+                udid = id
+            } else {
+                guard deviceSetPath == nil else { throw RoamerError.message("Specify --device-set only once") }
+                deviceSetPath = value
+            }
+            index += 2
+        }
+        return (Array(arguments.dropFirst(index)), udid, deviceSetPath)
+    }
 
     static func isHelpFlag(_ argument: String) -> Bool {
         argument == "--help" || argument == "-h"
@@ -73,7 +106,7 @@ enum CLICommand: String, CaseIterable {
         """
         Roamer — Control Apple Vision Pro Simulator directly
 
-        Usage: roamer <command> [arguments] [options]
+        Usage: roamer [global-options] <command> [arguments] [options]
 
         Commands:
         \(commandList(roots))
@@ -81,10 +114,12 @@ enum CLICommand: String, CaseIterable {
 
         Options:
           --version      Print the installed CLI version.
+        \(targetOptions)
         \(helpOptions)
 
         Scope:
-          Device operations require exactly one booted Apple Vision Pro Simulator.
+          Every operation targets one booted, supported AVP Simulator.
+          With multiple booted devices, --device is required. No target is guessed.
           Physical Vision Pro, Mac Virtual Display and AirPlay are not control targets.
           Roamer never drives the Mac pointer, keyboard or Device Hub.
 
@@ -101,7 +136,8 @@ enum CLICommand: String, CaseIterable {
           Gaze and gestures at the native camera need no handoff.
           After a separate pose override, use handoff before returning to manual control.
           SIGINT/SIGTERM stop held input and attempt release; do not blindly replay it.
-          For read-only device inventory: xcrun simctl list devices booted -j.
+          List devices with roamer devices; global selectors must precede the command.
+          No persistent active device is stored.
           Verify app behavior independently of command success.
         """
     }
@@ -121,7 +157,10 @@ enum CLICommand: String, CaseIterable {
         Usage: \(usage)\(childList)
 
         Options:
-        \(Self.helpOptions)\(detail.options.isEmpty ? "" : "\n" + detail.options)\(detail.body.isEmpty ? "" : "\n\n" + detail.body)
+        \(Self.helpOptions)\(detail.options.isEmpty ? "" : "\n" + detail.options)
+
+        Global options (before the command):
+        \(Self.targetOptions)\(detail.body.isEmpty ? "" : "\n\n" + detail.body)
         """
     }
 
@@ -137,13 +176,27 @@ enum CLICommand: String, CaseIterable {
 
     private var definition: Definition {
         switch self {
+        case .devices:
+            .init(summary: "List Apple Vision Pro Simulators in the selected device set", body: """
+            Output:
+              JSON array with udid, name, runtime, state, isAvailable and isSupported.
+              Includes shutdown and unavailable AVP devices. Does not boot devices.
+
+            Examples:
+              roamer devices
+              roamer --device-set /path/to/Devices devices
+
+            Notes:
+              Read-only inventory. Does not accept --device.
+              Copy the exact UDID of a booted, supported device into a global --device option.
+            """)
         case .status:
             .init(summary: "Identify the booted Simulator", body: """
             Output:
               UDID=<device-udid> on stdout.
 
             Notes:
-              Requires exactly one booted AVP Simulator. Read-only; does not
+              Select with --device if more than one supported AVP is booted. Read-only; does not
               change native gaze target visibility.
             """)
         case .launch:
@@ -191,7 +244,7 @@ enum CLICommand: String, CaseIterable {
         case .screenshot:
             .init(summary: "Capture the entire Simulator display", arguments: "[path]", body: """
             Arguments:
-              [path]    Output PNG path (default: \(Self.defaultScreenshotPath)).
+              [path]    Output PNG path (default: device-specific temporary PNG).
 
             Output:
               The image path on stdout.

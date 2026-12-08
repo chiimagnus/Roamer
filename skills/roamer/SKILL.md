@@ -10,9 +10,11 @@ Follow its advertised command paths and read their help before using them.
 Do not probe unadvertised help flags on older executable versions.
 If the CLI is missing, see the [installation guide](https://github.com/chiimagnus/Roamer#install).
 
-- Confirm the intended Simulator and app. Use `xcrun simctl list devices booted -j`
-  for read-only inventory. Do not substitute host pointer/keyboard automation
-  or physical headset control for Simulator operations.
+- Confirm the intended Simulator and app. Use the advertised inventory and
+  device-selection capabilities; pin the same device and device set throughout
+  an automation sequence. `xcrun simctl list devices -j` is read-only inventory.
+  Never guess a device or substitute host pointer/keyboard automation or
+  physical headset control for Simulator operations.
 - Observe, act, and verify. Prefer supported Accessibility actions; use fresh
   original screenshot pixels for spatial gestures, never scaled previews or
   unrelated coordinate spaces.

@@ -242,6 +242,7 @@ final class SimulatorAudioCaptureTests: XCTestCase {
             .path
         XCTAssertThrowsError(
             try SimulatorAudioCaptureCommand.run(
+                simulator: SimulatorService(),
                 requestedDurationSeconds: 0,
                 outputPath: path
             )

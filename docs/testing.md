@@ -82,8 +82,9 @@ non-idempotent spatial input when the outcome is unknown.
 
 After obtaining permission to operate and interrupt the target Simulator:
 
-1. Record the single booted AVP Simulator UDID, target PID, macOS foreground
-   App and pointer, and relevant audio routes. Use a new ignored directory
+1. Record the selected AVP Simulator UDID, device set, boot identity, target PID, macOS foreground
+   App and pointer, and relevant audio routes. Pin the selectors across the run;
+   other devices must remain unaffected. Use a new ignored directory
    `.build/acceptance/<run-id>/` for each run; preserve useful failure evidence.
 2. Launch and terminate only the Fixture owned by this run. Reboot affects
    the **whole Simulator** and requires explicit permission to interrupt it.
@@ -101,14 +102,14 @@ After obtaining permission to operate and interrupt the target Simulator:
 
 | Capability | Observable acceptance criteria |
 | --- | --- |
-| status / launch / wait / terminate | Unique device and real process state; AX is readable for the same PID in wait. |
-| screenshot / observe / press | Decodable original image and current-PID AX; Press produces the expected business state; stale nodes are rejected. |
+| devices / status / launch / wait / terminate | Zero, one, and multiple eligible devices; explicit selection, missing IDs and custom sets; no cross-device fallback. Real process state; AX readable for the same PID in wait. |
+| screenshot / observe / press | Decodable original image and current-PID AX; Press produces the expected business state; stale and cross-device nodes are rejected; default PNG paths do not collide across devices. |
 | key / type | Fixture receives full down/up sequence, modifiers, and text/submit; unsupported input mode is rejected without changing it. |
 | pose / gaze / gestures / handoff | Actual visual change and correct Fixture gesture oracle for affected paths; drag direction and magnify/rotate values under nonidentity camera poses; native-published pose after handoff; dry-run leaves state unchanged; manual gaze/click alignment after translated and rotated overrides; invalidate old overrides after native movement or reboot; reject uncertain delivery and concurrent Roamer writers; release keys/pinches on failure and SIGINT/SIGTERM, including interruption at message boundaries, both hands, repeated signals, maximum hold and cleanup failure. |
 | indicator / crown | Valid spatial input enables the native gaze target; read-only commands preserve visibility. CLI-to-manual and manual-to-CLI gaze/click alignment, including camera changes; progressive immersion changes and returns to its starting value. |
 | observe --debug | Native XYZ axes and bounds appear in screenshot; preexisting overlays remain enabled; normal and failure paths restore owned changes. |
 | scene | Entities, parent transforms, bounds, index, and four readable geometry views agree with the independent spatial oracle; no leftover debugger or temporary assets. |
-| audio status / capture | Current HostRoute, Simulator 997 Hz tone, and rejection of host interference; route unchanged and no tap left after SIGINT. |
+| audio status / capture | Current HostRoute, Simulator 997 Hz tone, and rejection of host and concurrent other-Simulator interference; route unchanged and no tap left after SIGINT. |
 | record | Single-pass real-time A/V decodes with synchronized duration and host time; verify actual frame count, gaps, resource peaks, early completion, cancellation, source exit, and resource release. No intermediate video; WAV retention agrees with manifest. A failed manifest remains publishable when an isolated small volume fills. |
 | reboot and host | Same UDID with a new boot; old state invalidated. macOS foreground App, pointer, and unowned audio devices unaffected. |
 

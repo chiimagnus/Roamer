@@ -10,7 +10,7 @@ and [Release](release.md) for publishing.
 - Full Xcode **27+** with a visionOS **27+** Apple Vision Pro Simulator runtime.
 - SwiftPM follows [Package.swift](../Package.swift) (currently
   `swift-tools-version: 6.4`).
-- Exactly one booted AVP Simulator for device operations. **Mac Virtual
+- One selected booted AVP Simulator per device operation. **Mac Virtual
   Display/AirPlay cannot substitute for it.** Roamer does not control
   physical Vision Pro.
 
@@ -59,8 +59,9 @@ visionOS App and oracle for actual input and output. Its README owns preparation
 commands and page-level operations; [Testing](testing.md) owns when to run it,
 what to cover, and acceptance.
 
-Before real acceptance, confirm exactly one Simulator and a target App that may
-be interrupted. Use a new, task-owned `.build/acceptance/<run-id>/` directory.
+Before real acceptance, select the intended Simulator and a target App that may
+be interrupted. Pin the same `--device` and optional `--device-set` across all
+commands. Use a new, task-owned `.build/acceptance/<run-id>/` directory.
 Commands may activate or terminate an App inside the Simulator or reboot the
 whole Simulator; do not perform these operations on an existing user session
 without authorization. Clean up only the Fixture, helpers, debugger, evidence,

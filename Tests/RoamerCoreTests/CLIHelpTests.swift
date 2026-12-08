@@ -6,7 +6,7 @@ import XCTest
 /// Xcode installation should be necessary to discover a command.
 final class CLIHelpTests: XCTestCase {
     private let commandPaths: [[String]] = [
-        ["status"], ["audio"], ["audio", "status"], ["audio", "capture"],
+        ["devices"], ["status"], ["audio"], ["audio", "status"], ["audio", "capture"],
         ["record"], ["screenshot"], ["observe"], ["press"], ["scene"],
         ["launch"], ["wait"], ["terminate"], ["reboot"], ["home"], ["pose"], ["handoff"],
         ["crown"], ["indicator"], ["key"], ["type"], ["gaze"], ["click"],
@@ -107,7 +107,7 @@ final class CLIHelpTests: XCTestCase {
     }
 
     func testUsageErrorsReuseCommandSyntax() throws {
-        let noArguments = [["status"], ["audio", "status"], ["screenshot"], ["reboot"], ["home"], ["handoff"]]
+        let noArguments = [["devices"], ["status"], ["audio", "status"], ["screenshot"], ["reboot"], ["home"], ["handoff"]]
         for path in commandPaths {
             let help = try invoke(path + ["--help"]).stdout
             let usage = try XCTUnwrap(help.split(separator: "\n").first {
@@ -140,6 +140,37 @@ final class CLIHelpTests: XCTestCase {
             for term in terms {
                 XCTAssertTrue(help.contains(term), "\(path): missing \(term)")
             }
+        }
+    }
+
+    func testGlobalTargetOptionsAreOfflineAndConsistent() throws {
+        let id = "11111111-1111-4111-8111-111111111111"
+        let selectors = ["--device-set", "/nonexistent set with spaces", "--device", id]
+        let root = try invoke(["--help"]).stdout
+        XCTAssertTrue(root.contains("--device <udid>"))
+        XCTAssertTrue(root.contains("--device-set <path>"))
+        for path in commandPaths {
+            let expected = try invoke(path + ["--help"]).stdout
+            XCTAssertEqual(try invoke(selectors + path + ["--help"]).stdout, expected)
+            XCTAssertEqual(try invoke(selectors + ["help"] + path).stdout, expected)
+        }
+        XCTAssertEqual(try invoke(selectors + ["--version"]).stdout, try invoke(["--version"]).stdout)
+    }
+
+    func testMalformedSelectorsFailWithoutXcode() {
+        let id = "11111111-1111-4111-8111-111111111111"
+        for (arguments, expected) in [
+            (["--device"], "requires"),
+            (["--device", "--help"], "requires"),
+            (["--device", "booted", "status"], "UDID"),
+            (["--device", "../other", "status"], "UDID"),
+            (["--device", id, "--device", id, "status"], "once"),
+            (["--device-set"], "requires"),
+            (["--device-set", "", "status"], "requires"),
+            (["--device-set", "/one", "--device-set", "/two", "status"], "once"),
+            (["--device", id, "devices"], "does not accept --device")
+        ] {
+            assertFailure(arguments, contains: expected)
         }
     }
 

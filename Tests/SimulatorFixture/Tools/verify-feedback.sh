@@ -1,8 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 
-if [[ $# != 1 || -z "$1" ]]; then
-    echo "Usage: bash Tests/SimulatorFixture/Tools/verify-feedback.sh <new-evidence-dir>" >&2
+if [[ $# -lt 2 || $# -gt 3 || -z "$1" || -z "$2" ]]; then
+    echo "Usage: bash Tests/SimulatorFixture/Tools/verify-feedback.sh <new-evidence-dir> <device-udid> [device-set-path]" >&2
     exit 1
 fi
 tools_dir="$(cd "$(dirname "$0")" && pwd)"
@@ -11,22 +11,30 @@ roamer="$repo_dir/.build/release/roamer"
 bundle="com.chiimagnus.RoamerTestApp"
 [[ -x "$roamer" ]] || { echo "Build the release CLI first" >&2; exit 1; }
 evidence="$1"
+device_id="$2"
+roamer_cmd=("$roamer" --device "$device_id")
+simctl_cmd=(xcrun simctl)
+if [[ $# == 3 ]]; then
+    roamer_cmd+=(--device-set "$3")
+    simctl_cmd+=(--set "$3")
+fi
+"${roamer_cmd[@]}" status
 mkdir -m 700 -- "$evidence"
 
 observe() {
-    "$roamer" observe "$bundle" "$evidence/$1-observe"
-    python3 -I - "$evidence/$1-observe/observation.json" <<'PY'
+    "${roamer_cmd[@]}" observe "$bundle" "$evidence/$1-observe"
+    python3 -I - "$evidence/$1-observe/observation.json" "$device_id" <<'PY'
 import json, sys
 from pathlib import Path
 manifest = json.loads(Path(sys.argv[1]).read_text())
 assert manifest['accessibility']['status'] == 'available', manifest['accessibility']
 assert manifest['bundleID'] == 'com.chiimagnus.RoamerTestApp'
+assert manifest['deviceUDID'].upper() == sys.argv[2].upper()
 PY
 }
 
 observe before
-device_id="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["deviceUDID"])' "$evidence/before-observe/observation.json")"
-container="$(xcrun simctl get_app_container "$device_id" "$bundle" data)"
+container="$("${simctl_cmd[@]}" get_app_container "$device_id" "$bundle" data)"
 
 oracle() {
     python3 -I - "$container/Documents/spatial.json" "$evidence" "$1" <<'PY'
@@ -64,7 +72,7 @@ PY
 }
 
 scene() {
-    "$roamer" scene "$bundle" "$evidence/$1-scene"
+    "${roamer_cmd[@]}" scene "$bundle" "$evidence/$1-scene"
     python3 -I "$tools_dir/verify-scene.py" "$evidence/$1-scene" "$evidence/spatial-$1.json"
 }
 
@@ -73,10 +81,10 @@ debug_observe() {
     local before="$evidence/$phase-debug-oracle-before.json"
     local after="$evidence/$phase-debug-oracle-after.json"
     cp "$container/Documents/spatial.json" "$before"
-    "$roamer" observe "$bundle" "$evidence/$phase-debug-observe" --debug
+    "${roamer_cmd[@]}" observe "$bundle" "$evidence/$phase-debug-observe" --debug
     cp "$container/Documents/spatial.json" "$after"
     cmp "$before" "$after"
-    "$roamer" observe "$bundle" "$evidence/$phase-debug-restored-observe"
+    "${roamer_cmd[@]}" observe "$bundle" "$evidence/$phase-debug-restored-observe"
     python3 -I - \
         "$evidence/$phase-debug-observe/observation.json" \
         "$evidence/$phase-debug-restored-observe/observation.json" <<'PY'
@@ -106,21 +114,21 @@ oracle before
 debug_observe before
 scene before
 coordinates before "Click the blue entity: x y" 2
-"$roamer" click "${points[@]}"
+"${roamer_cmd[@]}" click "${points[@]}"
 oracle click
 observe click
 scene click
 coordinates click "Drag the blue entity: from-x from-y to-x to-y" 4
-"$roamer" drag "${points[@]}" 700
+"${roamer_cmd[@]}" drag "${points[@]}" 700
 oracle drag
 observe drag
 scene drag
 coordinates drag "Close space button: x y" 2
-"$roamer" click "${points[@]}"
+"${roamer_cmd[@]}" click "${points[@]}"
 oracle closed
 observe closed
 coordinates closed "Open space button: x y" 2
-"$roamer" click "${points[@]}"
+"${roamer_cmd[@]}" click "${points[@]}"
 oracle reopened
 observe reopened
 scene reopened

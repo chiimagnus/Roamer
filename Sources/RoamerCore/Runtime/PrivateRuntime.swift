@@ -48,7 +48,8 @@ final class PrivateRuntime {
         simulatorKitHandle = try Self.loadFramework(simulatorKit)
     }
 
-    func resolveDevice(udid: String) throws -> AnyObject {
+    func resolveDevice(_ target: SimulatorDevice) throws -> AnyObject {
+        try target.verifyBoot()
         guard let contextClass = NSClassFromString("SimServiceContext") else {
             throw RoamerError.message("找不到 SimServiceContext")
         }
@@ -70,16 +71,21 @@ final class PrivateRuntime {
         }
 
         let contextClassInstance: AnyClass = try Self.runtimeClass(of: context)
-        let defaultDeviceSet = try Self.requireInstanceMethod(
-            contextClassInstance,
-            "defaultDeviceSetWithError:"
-        )
-        guard
-            let deviceSet = context
-                .perform(defaultDeviceSet, with: nil)?
-                .takeUnretainedValue() as AnyObject?
-        else {
-            throw RoamerError.message("无法读取默认 Simulator device set")
+        let setObject: AnyObject?
+        if let path = target.deviceSetPath {
+            let selector = try Self.requireInstanceMethod(contextClassInstance, "deviceSetWithPath:error:")
+            guard let method = class_getInstanceMethod(contextClassInstance, selector),
+                  let encoding = method_getTypeEncoding(method),
+                  String(cString: encoding) == "@32@0:8@16^@24" else {
+                throw RoamerError.message("Xcode private API deviceSetWithPath:error: ABI mismatch")
+            }
+            setObject = context.perform(selector, with: path as NSString, with: nil)?.takeUnretainedValue()
+        } else {
+            let selector = try Self.requireInstanceMethod(contextClassInstance, "defaultDeviceSetWithError:")
+            setObject = context.perform(selector, with: nil)?.takeUnretainedValue()
+        }
+        guard let deviceSet = setObject else {
+            throw RoamerError.message("Cannot open selected CoreSimulator device set")
         }
 
         let deviceSetClass: AnyClass = try Self.runtimeClass(of: deviceSet)
@@ -96,12 +102,33 @@ final class PrivateRuntime {
         }
 
         for (key, value) in devices {
-            if String(describing: key).caseInsensitiveCompare(udid) == .orderedSame {
-                return value as AnyObject
+            if String(describing: key).caseInsensitiveCompare(target.udid) == .orderedSame {
+                let native = value as AnyObject
+                let dataPath = try Self.objectResult(native, selector: "dataPath", owner: "SimDevice")
+                guard let actual = dataPath as? String,
+                      URL(fileURLWithPath: actual).resolvingSymlinksInPath().standardizedFileURL.path
+                        == target.canonicalDataPath else {
+                    throw RoamerError.message("Native Simulator data path does not match selected device; refusing input")
+                }
+                let nativeClass: AnyClass = try Self.runtimeClass(of: native)
+                let selector = try Self.requireInstanceMethod(nativeClass, "state")
+                guard let method = class_getInstanceMethod(nativeClass, selector),
+                      let encoding = method_getTypeEncoding(method),
+                      String(cString: encoding) == "Q16@0:8" else {
+                    throw RoamerError.message("Xcode private API SimDevice.state ABI mismatch")
+                }
+                typealias Getter = @convention(c) (AnyObject, Selector) -> UInt64
+                let getter = unsafeBitCast(method_getImplementation(method), to: Getter.self)
+                // CoreSimulator SimDeviceStateBooted == 3.
+                guard getter(native, selector) == 3 else {
+                    throw RoamerError.message("Selected Simulator is no longer booted: \(target.udid)")
+                }
+                try target.verifyBoot()
+                return native
             }
         }
 
-        throw RoamerError.message("找不到 Simulator：\(udid)")
+        throw RoamerError.message("Cannot find selected Simulator: \(target.udid)")
     }
 
     func makeVirtualHeadsetRemoteService(

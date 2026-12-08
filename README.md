@@ -31,7 +31,7 @@ https://github.com/user-attachments/assets/90f9315e-2f72-4616-9bbd-629760b671a0
 - macOS 26.6+
 - Xcode 27+
 - visionOS 27+ Apple Vision Pro Simulator
-- exactly one booted Apple Vision Pro Simulator
+- at least one booted Apple Vision Pro Simulator for device operations
 
 Roamer uses private Xcode and Simulator interfaces. Earlier Xcode or visionOS Simulator
 generations are not supported.
@@ -62,6 +62,22 @@ For AI-assisted visionOS testing, install the lightweight
 [Roamer Skill](skills/roamer/) in your agent's skills directory.
 It discovers capabilities from the installed CLI rather than carrying a
 separate command manual.
+
+## Select a Simulator
+
+```bash
+roamer devices
+roamer --device "$UDID" status
+roamer --device "$UDID" screenshot /tmp/avp.png
+roamer --device-set "$DEVICE_SET" devices
+```
+
+Copy the exact UDID from the inventory. If several supported Simulators are
+booted, `--device` is required. For a custom CoreSimulator device set, put
+`--device-set "$DEVICE_SET"` before the command as well. Keep the same selectors
+throughout an automation sequence. No global active device is stored.
+Without selectors, the examples below require exactly one eligible booted AVP
+in the default set.
 
 ## Quick start
 

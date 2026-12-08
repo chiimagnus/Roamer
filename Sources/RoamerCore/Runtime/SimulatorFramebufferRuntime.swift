@@ -43,7 +43,6 @@ final class SimulatorFramebufferRuntime {
     }
 
     private let device: SimulatorDevice
-    private let boot: String
     private let runtime: PrivateRuntime
     private let renderable: FramebufferRenderableMessaging
     private let screen: FramebufferScreenMessaging
@@ -55,9 +54,8 @@ final class SimulatorFramebufferRuntime {
 
     init(device: SimulatorDevice) throws {
         self.device = device
-        boot = try SimulatorService().bootIdentifier(for: device)
         runtime = try PrivateRuntime()
-        let native = try runtime.resolveDevice(udid: device.udid)
+        let native = try runtime.resolveDevice(device)
         let io = try PrivateRuntime.objectResult(native, selector: "io", owner: "SimDevice")
         let ports = try PrivateRuntime.objectResult(io, selector: "ioPorts", owner: "SimDeviceIOClient")
         guard let ports = ports as? NSArray else {
@@ -194,9 +192,7 @@ final class SimulatorFramebufferRuntime {
     /// A replaced surface/boot is a different source, not a reason to keep
     /// encoding a stale framebuffer. The periodic check is off the frame path.
     func verifyIdentity() throws {
-        guard try SimulatorService().bootIdentifier(for: device) == boot else {
-            throw RoamerError.message("Simulator 在录制期间重新启动")
-        }
+        try device.verifyBoot()
         let properties = try Self.properties(of: screen)
         let current = try Self.surface(of: renderable)
         guard properties.screenID == screenID, properties.uniqueId == screenUUID,

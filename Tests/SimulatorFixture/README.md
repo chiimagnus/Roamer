@@ -9,19 +9,23 @@ outside the production CLI target.
 
 ## Build and prepare
 
-Boot one Apple Vision Pro Simulator, then run from the repository root:
+Boot the intended Apple Vision Pro Simulator, set `UDID` to its exact ID,
+then run from the repository root (default device set):
 
 ```bash
 bash Tests/SimulatorFixture/build.sh
-xcrun simctl install booted .build/simulator-fixture/RoamerTestApp.app
-.build/release/roamer launch com.chiimagnus.RoamerTestApp
-.build/release/roamer wait com.chiimagnus.RoamerTestApp
+xcrun simctl install "$UDID" .build/simulator-fixture/RoamerTestApp.app
+.build/release/roamer --device "$UDID" launch com.chiimagnus.RoamerTestApp
+.build/release/roamer --device "$UDID" wait com.chiimagnus.RoamerTestApp
 ```
+
+For a custom set, add `--set "$DEVICE_SET"` immediately after `simctl`
+and `--device-set "$DEVICE_SET"` before the Roamer command in every example.
 
 When a reproducible spatial baseline is needed, explicitly set:
 
 ```bash
-.build/release/roamer pose 0 0 0 0 0 0
+.build/release/roamer --device "$UDID" pose 0 0 0 0 0 0
 ```
 
 All coordinate-based input must use original PNG pixels from the latest
@@ -50,14 +54,14 @@ Before keyboard tests, inspect a current screenshot and confirm the test
 window is in front. Readable AX or UIKit `firstResponder=true` does not
 establish that a window receives Simulator keyboard input. Closing an
 immersive space may return focus to another App. If needed, activate the
-Fixture with `roamer launch com.chiimagnus.RoamerTestApp`, send a new
+Fixture with `roamer --device "$UDID" launch com.chiimagnus.RoamerTestApp`, send a new
 keystroke, and wait for its down/up oracle. Do not automatically replay
 failed input.
 
 ## Independent state oracles
 
 ```bash
-data_dir="$(xcrun simctl get_app_container booted com.chiimagnus.RoamerTestApp data)"
+data_dir="$(xcrun simctl get_app_container "$UDID" com.chiimagnus.RoamerTestApp data)"
 cat "$data_dir/Documents/interaction.json"
 cat "$data_dir/Documents/keys.json"
 cat "$data_dir/Documents/raw-keys.json"
@@ -91,8 +95,8 @@ optional rejection frequency.
 ## Accessibility and debug overlays
 
 ```bash
-.build/release/roamer observe com.chiimagnus.RoamerTestApp <new-directory>
-.build/release/roamer observe com.chiimagnus.RoamerTestApp <new-directory> --debug
+.build/release/roamer --device "$UDID" observe com.chiimagnus.RoamerTestApp <new-directory>
+.build/release/roamer --device "$UDID" observe com.chiimagnus.RoamerTestApp <new-directory> --debug
 ```
 
 Ordinary observation requires Accessibility status `available`, consistent
@@ -109,7 +113,7 @@ render/display completion signals, not fixed sleeps or pixel changes.
 ## Spatial entities and images
 
 ```bash
-.build/release/roamer scene com.chiimagnus.RoamerTestApp <new-directory>
+.build/release/roamer --device "$UDID" scene com.chiimagnus.RoamerTestApp <new-directory>
 ```
 
 After opening the Spatial scene, production `scene.json` must agree with
@@ -135,9 +139,10 @@ camera views.
 Open the Fixture's Spatial scene and its immersive space, then run:
 
 ```bash
-bash Tests/SimulatorFixture/Tools/verify-feedback.sh .build/simulator-feedback/new-feedback
+bash Tests/SimulatorFixture/Tools/verify-feedback.sh .build/simulator-feedback/new-feedback "$UDID"
 ```
 
+For a custom set, pass its directory as the third argument.
 The script:
 
 1. Saves production `observe`, `observe --debug`, `scene`, and independent oracles.
@@ -165,7 +170,7 @@ of immersion change in `.mixed` or `.full` spaces.
 
 ## Independent recording verification
 
-With exactly one booted AVP Simulator, this test can verify delayed
+On the explicitly selected booted AVP Simulator, this test can verify delayed
 audio from original sources, source exit, isolation from newly started
 sources and host interference, unchanged routes, and the precise MOV/PCM
 time window without switching the current App.
@@ -177,6 +182,7 @@ python3 Tests/SimulatorFixture/Tools/verify-recording.py .build/release/roamer \
     .build/acceptance/record-native --device <booted-avp-udid> --duration 90 --native
 ```
 
+Use `--device-set "$DEVICE_SET"` for a custom set.
 Omit `--native` for the 720p24 acceptance configuration. Duration must be
 at least 18 seconds. The script builds and stops its own audio sources
 and preserves the recording, manifests, and verification results.
@@ -195,6 +201,7 @@ A passing script cannot replace checks of:
 - Cross-App behavior in a second, unmodified App.
 - Real vertical and horizontal scrolling in Settings or HappyPianist.
 
-Do not send simultaneous HID test sequences or connect a second debugger.
+Do not send simultaneous HID test sequences or connect a second debugger
+to the same device.
 Restore only Simulator lifecycle state, overlays, and input mode changed
 by the current task after completion.

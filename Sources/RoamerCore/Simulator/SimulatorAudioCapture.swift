@@ -92,7 +92,7 @@ final class SimulatorAudioCapture {
 
     func start() throws -> Ready {
         do {
-            routeBefore = try Self.routeSnapshot(udid: device.udid)
+            routeBefore = try Self.routeSnapshot(device: device)
             sources = try SimulatorAudioProcessDiscovery.captureStartSnapshot(for: device)
             try writeManifest(state: .preparing)
             try reserveReceiptSpace()
@@ -135,7 +135,7 @@ final class SimulatorAudioCapture {
         do {
             let completion = try tap.waitUntilComplete()
             if movie == nil { try releaseReceiptSpace() }
-            let routeAfter = try Self.routeSnapshot(udid: device.udid)
+            let routeAfter = try Self.routeSnapshot(device: device)
             let manifest = makeManifest(
                 state: .completed,
                 completion: completion,
@@ -185,7 +185,7 @@ final class SimulatorAudioCapture {
             cleanupFailures.append("释放清单预留空间失败：\(error)")
         }
 
-        let routeAfter = try? Self.routeSnapshot(udid: device.udid)
+        let routeAfter = try? Self.routeSnapshot(device: device)
         let failureText = ([failure] + cleanupFailures).joined(separator: "；")
         let manifest = makeManifest(
             state: .failed,
@@ -342,8 +342,8 @@ final class SimulatorAudioCapture {
         try encoder.encode(manifest).write(to: manifestURL, options: .atomic)
     }
 
-    private static func routeSnapshot(udid: String) throws -> Route {
-        let snapshot = try SimulatorAudioRouteRuntime.read(udid: udid)
+    private static func routeSnapshot(device: SimulatorDevice) throws -> Route {
+        let snapshot = try SimulatorAudioRouteRuntime.read(device: device)
         return Route(
             inputSelectionUID: snapshot.inputSelectionUID,
             inputEffectiveUID: snapshot.effectiveInputUID,
@@ -355,13 +355,14 @@ final class SimulatorAudioCapture {
 
 package enum SimulatorAudioCaptureCommand {
     package static func run(
+        simulator: SimulatorService,
         requestedDurationSeconds: Double,
         outputPath: String
     ) throws -> String {
         guard requestedDurationSeconds.isFinite, requestedDurationSeconds > 0 else {
             throw RoamerError.message("duration-sec 必须是大于 0 的有限秒数")
         }
-        let device = try SimulatorService().bootedAVP()
+        let device = try simulator.bootedAVP()
         let directory = try NewOutputDirectory.create(path: outputPath)
         return try SimulatorAudioCapture.runCLI(
             device: device,

@@ -1,6 +1,6 @@
 """Live native recording regression; does not launch, interrupt or modify an App.
 
-Requires one already booted AVP Simulator, built Roamer, Xcode and ffmpeg.
+Requires an explicitly selected booted AVP Simulator, built Roamer, Xcode and ffmpeg.
 The only extra processes are the test's own short-lived audio sources.
 """
 import argparse
@@ -35,14 +35,15 @@ def manifest(directory, name):
 
 
 class Tone:
-    def __init__(self, root, executable, label, frequency, seconds, udid=None):
+    def __init__(self, root, executable, label, frequency, seconds, udid=None, device_set=None):
         self.control = root / label
         self.log = root / (label + ".log")
         self.frequency = frequency
         self.udid = udid
         command = [str(executable), str(self.control), str(frequency), str(seconds + 30)]
         if udid:
-            command = ["xcrun", "simctl", "spawn", udid, *command]
+            command = ["xcrun", "simctl", *(["--set", device_set] if device_set else []),
+                       "spawn", udid, *command]
         with self.log.open("w") as log:
             self.process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT)
         try:
@@ -94,6 +95,7 @@ def main():
     parser.add_argument("roamer", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--device", required=True)
+    parser.add_argument("--device-set", type=Path)
     parser.add_argument("--duration", type=int, default=18)
     parser.add_argument("--native", action="store_true")
     args = parser.parse_args()
@@ -101,6 +103,10 @@ def main():
     root = args.output.resolve()
     root.mkdir(parents=True)
     binary = args.roamer.resolve()
+    device_set = str(args.device_set.resolve()) if args.device_set else None
+    cli = [str(binary), *(["--device-set", device_set] if device_set else []),
+           "--device", args.device]
+    run(*cli, "status")
     source = Path(__file__).with_name("recording-audio-source.swift")
     guest, host = root / "guest-tone", root / "host-tone"
     sdk = run("xcrun", "--sdk", "xrsimulator", "--show-sdk-path").strip()
@@ -111,7 +117,7 @@ def main():
     with contextlib.ExitStack() as stack:
         def tone(label, frequency, guest_source):
             t = Tone(root, guest if guest_source else host, label, frequency,
-                     args.duration, args.device if guest_source else None)
+                     args.duration, args.device if guest_source else None, device_set)
             stack.callback(t.stop)
             return t
 
@@ -121,7 +127,7 @@ def main():
         record_log = root / "roamer.log"
         with record_log.open("w") as log:
             process = subprocess.Popen(
-                [str(binary), "record", str(args.duration), str(out), "--keep-raw",
+                [*cli, "record", str(args.duration), str(out), "--keep-raw",
                  *(["--native"] if args.native else ["--size", "1280x720", "--fps", "24"])],
                 stdout=log, stderr=subprocess.STDOUT)
             def stop_record():
@@ -137,6 +143,7 @@ def main():
                 return m if m.get("state") == "recording" else None
             ready_record = wait_for(ready)
             audio = manifest(out, "audio.json")
+            assert ready_record["deviceUDID"] == audio["deviceUDID"] == args.device.upper()
             origin = audio["firstSampleHostTimeNanos"]
             source_pids = {s["pid"] for s in audio["sources"]}
             assert {first.pid, late.pid} <= source_pids

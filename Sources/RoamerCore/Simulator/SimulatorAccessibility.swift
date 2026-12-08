@@ -6,12 +6,12 @@ package enum SimulatorAccessibility {
     package static let defaultWaitTimeoutSeconds = 30.0
 
     package static func wait(
+        simulator: SimulatorService,
         bundleID: String,
         timeoutSeconds: Double = defaultWaitTimeoutSeconds
     ) throws -> Int32 {
         let timeout = try timeoutNanoseconds(timeoutSeconds)
         let deadline = DispatchTime.now() + .nanoseconds(Int(timeout))
-        let simulator = SimulatorService()
         var lastFailure: NativeAccessibilityError?
 
         let device: SimulatorDevice
@@ -45,7 +45,7 @@ package enum SimulatorAccessibility {
 
             do {
                 _ = try SimulatorObservationRuntime.readAccessibility(
-                    udid: device.udid,
+                    device: device,
                     pid: pid,
                     deadline: deadline
                 )
@@ -76,12 +76,11 @@ package enum SimulatorAccessibility {
         }
     }
 
-    package static func press(bundleID: String, nodeID: String) throws {
-        let simulator = SimulatorService()
+    package static func press(simulator: SimulatorService, bundleID: String, nodeID: String) throws {
         let device = try simulator.bootedAVP()
         let pid = try simulator.runningPID(bundleID, on: device)
         let objectID = try objectID(from: nodeID, expectedPID: pid)
-        try SimulatorObservationRuntime.press(udid: device.udid, pid: pid, objectID: objectID)
+        try SimulatorObservationRuntime.press(device: device, pid: pid, objectID: objectID)
         guard try simulator.runningPID(bundleID, on: device) == pid else {
             throw RoamerError.message("AX press 期间目标运行实例改变")
         }

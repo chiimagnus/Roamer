@@ -107,11 +107,11 @@ struct ObservationManifest: Encodable {
 
 package enum SimulatorObservation {
     package static func capture(
+        simulator: SimulatorService,
         bundleID: String,
         outputPath: String,
         debugVisualization: Bool = false
     ) throws -> String {
-        let simulator = SimulatorService()
         let device = try simulator.bootedAVP()
         let pid = try simulator.runningPID(bundleID, on: device)
         let directory = try NewOutputDirectory.create(path: outputPath)
@@ -152,7 +152,7 @@ package enum SimulatorObservation {
         let axStart = Date()
         let accessibility: AccessibilityObservation
         do {
-            let nodes = try SimulatorObservationRuntime.readAccessibility(udid: device.udid, pid: pid)
+            let nodes = try SimulatorObservationRuntime.readAccessibility(device: device, pid: pid)
             accessibility = AccessibilityObservation(
                 startedAt: axStart, finishedAt: Date(), status: .available, error: nil, nodes: nodes
             )

@@ -1,7 +1,7 @@
 # Architecture and ownership
 
 Roamer is a Swift command-line tool on macOS that uses Xcode and CoreSimulator
-runtime capabilities to control **one booted AVP Simulator**. This page owns
+runtime capabilities to control **one explicitly bound booted AVP Simulator per operation**. This page owns
 entry points, layering, state, execution paths, and failure boundaries.
 See the [feature guides](README.md#feature-guides) for feature-specific invariants.
 
@@ -34,17 +34,24 @@ or targets.
 
 ## Device identity and state
 
-`SimulatorService.bootedAVP()` filters `xcrun simctl list devices booted -j`
-for the AVP Simulator device type. It requires **exactly one** or fails;
-it does not enumerate physical Vision Pro devices. Device operations bind
-to a UDID; App observation and actions bind to the actual running PID.
-A successful `launch` does not imply AX readiness for `wait`.
+`SimulatorService` owns inventory and selection. It resolves the requested
+CoreSimulator device set and exact UDID, or requires a unique eligible booted
+AVP in that set when no UDID is supplied. Inventory reports availability,
+boot state, and the runtime version requirement; it is not ABI certification.
+The selected `SimulatorDevice` binds the device set, UDID, canonical data path,
+and boot identifier. Pass it through every `simctl` and private-runtime call;
+do not rediscover a different target. Native resolution checks the selected
+data path, boot state, and generation. App observation and actions also bind
+to the actual running PID. A successful `launch` does not imply AX readiness
+for `wait`.
 
 `SimulatorStateStore` persists confirmed Roamer pose overrides and their native
-camera references, bound to the device UDID and boot identifier. Without an
+camera references, bound to the device identity and boot identifier. Without an
 override, spatial input uses the native-published pose. Native camera changes
 and reboot invalidate overrides; interrupted delivery requires recovery.
-A per-device lock serializes updated Roamer HID writers across invocations.
+A per-device state namespace and lock use the UDID and canonical data directory
+so custom sets and path aliases cannot cross-contaminate operations.
+Default screenshot paths are also device-specific.
 Device lookup has no input or indicator side effects. See
 [spatial input](features/spatial-input.md) for the handoff contract.
 Transient taps, debuggers, audio device objects, file handles, and helpers
