@@ -14,8 +14,9 @@ unchanged. Mark delivery uncertain before sending a pose; only commit the
 override after successful delivery and native-reference verification.
 A changed boot or a newly published native pose invalidates the old override.
 Legacy or uncertain state requires explicit recovery (`handoff` or a new pose).
-Serialize Roamer HID input sequences per device; do not operate the manual
-camera concurrently.
+Serialize Roamer input sequences, Crown/indicator writes, and reboot per
+device. Resolve geometry and pose inside the input lock and check the boot
+before and after input. Do not operate the manual camera concurrently.
 
 Valid gaze, gesture and pose operations enable native XROS **Show Gaze Target**
 before sending their input. `indicator on|off` explicitly controls visibility.
@@ -45,8 +46,20 @@ and to the virtual headset remote service. The remote `getPose:` reads the
 native-published reference; it is not a readback of Roamer's separate HID
 override. The native camera is not overwritten by Roamer.
 
-At the end of an automated camera-control sequence, run `roamer handoff`
-before returning control to the user. This sends the native-published pose
+Ordinary gaze and gestures at the native camera do not create a pose
+override, so they do not need a separate handoff. Only use `pose` when the
+viewpoint must change.
+
+The native UI's `PalomaSimConfiguration.setPose` updates its in-process
+`PalomaSimController`. The separately accessible virtual-headset remote
+service's `setPose:` publishes a guest-side reference and is not that
+controller setter. No cross-process camera setter or callback has been verified that updates
+the host controller from Roamer. Writing the remote service as well as HID
+is not evidence of shared ownership. Do not add host injection, pointer monitoring, timed resets,
+or a second session protocol to simulate it.
+
+After a Roamer pose override, run `roamer handoff` before returning control
+to the user. This sends the native-published pose
 through HID, clears Roamer's override, and preserves the gaze indicator.
 The view may return to its previous manual position. The next native mouse
 movement supplies the user's gaze. `roamer handoff --dry-run` reads the native
@@ -54,10 +67,18 @@ target as JSON without changing input or state. Individual CLI invocations
 cannot infer the end of a multi-command automation sequence.
 The lock only coordinates updated Roamer processes, not Device Hub.
 Do not equate HID delivery with a verified manual handoff; actual alignment
-still requires real Simulator acceptance.
+still requires real Simulator acceptance. The manual A/B test on visionOS
+27.2 confirmed an offset after a Roamer pose override and exact mouse/gaze
+alignment after restoring the native pose; it did not establish shared
+camera ownership or automatic takeover after an override.
 
-On abnormal exit, attempt to release the pressed/pinched state owned by this
-run. Report both the original operation error and any cleanup failure.
+On input failure, SIGINT, or SIGTERM, stop the remaining sequence and attempt
+to release only the pressed/pinched state owned by this run. Wait for an
+in-flight HID completion (or its deadline) before releasing. A short pose
+transaction finishes recording its delivery outcome before reporting an
+interruption; a nonzero exit does not mean no effect occurred.
+Report both the original operation error and any cleanup failure.
+SIGKILL and process crashes cannot run cooperative cleanup.
 Do not swallow failures or replay input automatically.
 
 ## When changing behavior

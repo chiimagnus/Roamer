@@ -10,8 +10,14 @@ package final class SimulatorHIDController {
     private let messages: IndigoMessages
     private let headPose: HeadPose
     private let showIndicator: () throws -> Void
+    private let interruption: InputInterruption
 
-    package init(udid: String, headPose: HeadPose = .identity) throws {
+    package init(
+        udid: String,
+        headPose: HeadPose = .identity,
+        interruption: InputInterruption = InputInterruption()
+    ) throws {
+        self.interruption = interruption
         let runtime = try PrivateRuntime()
         let device = try runtime.resolveDevice(udid: udid)
         client = try runtime.makeSimulatorHIDClient(device: device)
@@ -25,27 +31,32 @@ package final class SimulatorHIDController {
     init(
         client: SimulatorHIDClientMessaging,
         messages: IndigoMessages,
+        interruption: InputInterruption = InputInterruption(),
         showIndicator: @escaping () throws -> Void = {}
     ) {
         self.client = client
         self.messages = messages
         self.showIndicator = showIndicator
+        self.interruption = interruption
         headPose = .identity
     }
 
     package func home() throws {
+        try interruption.check()
         do {
             try send(messages.homeButton(eventType: 1))
-            usleep(60_000)
+            try interruption.pause(seconds: 0.06)
             try send(messages.homeButton(eventType: 2))
         } catch {
             throw inputFailure(error, releasing: [
                 { try self.send(self.messages.homeButton(eventType: 2)) }
             ])
         }
+        try interruption.check()
     }
 
     func setHeadPose(_ pose: HeadPose, showNativeIndicator: Bool) throws {
+        try interruption.check()
         if showNativeIndicator { try showIndicator() }
         try send(messages.pose(pose))
     }
@@ -58,14 +69,15 @@ package final class SimulatorHIDController {
         var pressed: [UInt32] = []
         do {
             for usageCode in usageCodes {
+                try interruption.check()
                 pressed.append(usageCode)
                 try send(messages.keyboard(usageCode: usageCode, isDown: true))
-                usleep(15_000)
+                try interruption.pause(seconds: 0.015)
             }
             while let usageCode = pressed.last {
                 try send(messages.keyboard(usageCode: usageCode, isDown: false))
                 pressed.removeLast()
-                usleep(15_000)
+                try interruption.pause(seconds: 0.015)
             }
         } catch {
             throw inputFailure(error, releasing: pressed.reversed().map { usageCode in
@@ -78,7 +90,7 @@ package final class SimulatorHIDController {
         for (index, stroke) in plan.strokes.enumerated() {
             try keyChord(stroke.usageCodes)
             if index + 1 < plan.strokes.count {
-                usleep(20_000)
+                try interruption.pause(seconds: 0.02)
             }
         }
     }
@@ -89,13 +101,14 @@ package final class SimulatorHIDController {
         geometry: DisplayGeometry
     ) throws {
         let angles = try ScreenProjection.angles(x: x, y: y, geometry: geometry)
-        try showIndicator()
+        try prepareSpatialInput()
         try send(
             messages.collection(
                 gazeRay: headPose.gazeRay(for: angles),
                 pinchingRight: false
             )
         )
+        try interruption.check()
     }
 
     package func click(
@@ -105,7 +118,7 @@ package final class SimulatorHIDController {
         geometry: DisplayGeometry
     ) throws {
         let angles = try ScreenProjection.angles(x: x, y: y, geometry: geometry)
-        try showIndicator()
+        try prepareSpatialInput()
         try pinch(at: angles, holdMilliseconds: 80, hand: hand)
     }
 
@@ -118,7 +131,7 @@ package final class SimulatorHIDController {
     ) throws {
         try HandTrajectory.validateDuration(durationMilliseconds, gesture: "long-press")
         let angles = try ScreenProjection.angles(x: x, y: y, geometry: geometry)
-        try showIndicator()
+        try prepareSpatialInput()
         try pinch(at: angles, holdMilliseconds: durationMilliseconds, hand: hand)
     }
 
@@ -129,9 +142,9 @@ package final class SimulatorHIDController {
         geometry: DisplayGeometry
     ) throws {
         let angles = try ScreenProjection.angles(x: x, y: y, geometry: geometry)
-        try showIndicator()
+        try prepareSpatialInput()
         try pinch(at: angles, holdMilliseconds: 80, hand: hand)
-        usleep(160_000)
+        try interruption.pause(seconds: 0.16)
         try pinch(at: angles, holdMilliseconds: 80, hand: hand)
     }
 
@@ -147,7 +160,7 @@ package final class SimulatorHIDController {
             scale: scale,
             durationMilliseconds: durationMilliseconds
         )
-        try showIndicator()
+        try prepareSpatialInput()
         try twoHandGesture(
             gazeRay: headPose.gazeRay(for: angles),
             samples: samples,
@@ -167,7 +180,7 @@ package final class SimulatorHIDController {
             degrees: degrees,
             durationMilliseconds: durationMilliseconds
         )
-        try showIndicator()
+        try prepareSpatialInput()
         try twoHandGesture(
             gazeRay: headPose.gazeRay(for: angles),
             samples: samples,
@@ -203,7 +216,7 @@ package final class SimulatorHIDController {
         let lastPose = poses[poses.count - 1]
 
         let gazeRay = headPose.gazeRay(for: start)
-        try showIndicator()
+        try prepareSpatialInput()
         try send(
             collection(
                 gazeRay: gazeRay,
@@ -212,9 +225,10 @@ package final class SimulatorHIDController {
                 handPose: firstPose
             )
         )
-        usleep(50_000)
+        try interruption.pause(seconds: 0.05)
 
         var releasePose = firstPose
+        try interruption.check()
         do {
             try send(
                 collection(
@@ -224,9 +238,9 @@ package final class SimulatorHIDController {
                     handPose: firstPose
                 )
             )
-            usleep(80_000)
+            try interruption.pause(seconds: 0.08)
 
-            let delay = useconds_t(durationMilliseconds * 1000 / Double(poses.count - 1))
+            let delay = durationMilliseconds / (1000 * Double(poses.count - 1))
             for pose in poses.dropFirst() {
                 releasePose = pose
                 try send(
@@ -237,7 +251,7 @@ package final class SimulatorHIDController {
                         handPose: pose
                     )
                 )
-                usleep(delay)
+                try interruption.pause(seconds: delay)
             }
 
             try send(
@@ -255,6 +269,7 @@ package final class SimulatorHIDController {
                 ))
             }])
         }
+        try interruption.check()
     }
 
     private func pinch(
@@ -270,8 +285,9 @@ package final class SimulatorHIDController {
                 pinching: false
             )
         )
-        usleep(50_000)
+        try interruption.pause(seconds: 0.05)
 
+        try interruption.check()
         do {
             try send(
                 collection(
@@ -280,7 +296,7 @@ package final class SimulatorHIDController {
                     pinching: true
                 )
             )
-            Thread.sleep(forTimeInterval: holdMilliseconds / 1000)
+            try interruption.pause(seconds: holdMilliseconds / 1000)
             try send(
                 collection(
                     gazeRay: gazeRay,
@@ -293,6 +309,7 @@ package final class SimulatorHIDController {
                 try self.send(self.collection(gazeRay: gazeRay, hand: hand, pinching: false))
             }])
         }
+        try interruption.check()
     }
 
     private func twoHandGesture(
@@ -310,9 +327,10 @@ package final class SimulatorHIDController {
                 rightHandPose: first.right
             )
         )
-        usleep(50_000)
+        try interruption.pause(seconds: 0.05)
 
         var releasePose = first
+        try interruption.check()
         do {
             try send(
                 messages.collection(
@@ -323,11 +341,9 @@ package final class SimulatorHIDController {
                     rightHandPose: first.right
                 )
             )
-            usleep(80_000)
+            try interruption.pause(seconds: 0.08)
 
-            let delay = useconds_t(
-                durationMilliseconds * 1000 / Double(samples.count - 1)
-            )
+            let delay = durationMilliseconds / (1000 * Double(samples.count - 1))
             for sample in samples.dropFirst() {
                 releasePose = sample
                 try send(
@@ -339,7 +355,7 @@ package final class SimulatorHIDController {
                         rightHandPose: sample.right
                     )
                 )
-                usleep(delay)
+                try interruption.pause(seconds: delay)
             }
 
             try send(
@@ -356,6 +372,13 @@ package final class SimulatorHIDController {
                 ))
             }])
         }
+        try interruption.check()
+    }
+
+    private func prepareSpatialInput() throws {
+        try interruption.check()
+        try showIndicator()
+        try interruption.check()
     }
 
     private func inputFailure(_ operationError: Error, releasing actions: [() throws -> Void]) -> Error {

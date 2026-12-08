@@ -118,6 +118,159 @@ final class SimulatorHIDControllerTests: XCTestCase {
         XCTAssertEqual(client.keys.map(\.operation), [1, 1, 1, 2, 2, 2])
     }
 
+    func testInterruptionBeforeInputDoesNotSendOrChangeIndicator() throws {
+        let cancellation = InputInterruption()
+        cancellation.request()
+        let client = FailingHIDClient(failureIndex: nil)
+        let controller = SimulatorHIDController(
+            client: client, messages: IndigoMessages(runtime: try PrivateRuntime()),
+            interruption: cancellation
+        ) { XCTFail("Cancelled input changed indicator visibility") }
+        XCTAssertThrowsError(try controller.home())
+        XCTAssertThrowsError(try controller.gaze(x: 1920, y: 1080, geometry: .init(width: 3840, height: 2160)))
+        XCTAssertThrowsError(try controller.keyChord([0x04]))
+        XCTAssertEqual(client.sentCount, 0)
+    }
+
+    func testInterruptionAfterPinchDownReleasesAndStopsSequence() throws {
+        let geometry = DisplayGeometry(width: 3840, height: 2160)
+        let operations: [(SimulatorHIDController) throws -> Void] = [
+            { try $0.click(x: 1920, y: 1080, hand: .left, geometry: geometry) },
+            { try $0.click(x: 1920, y: 1080, hand: .right, geometry: geometry) },
+            { try $0.longPress(x: 1920, y: 1080, durationMilliseconds: 500, geometry: geometry) },
+            { try $0.doubleClick(x: 1920, y: 1080, geometry: geometry) },
+            { try $0.drag(fromX: 1920, fromY: 1080, toX: 2200, toY: 1080, durationMilliseconds: 200, hand: .left, geometry: geometry) },
+            { try $0.drag(fromX: 1920, fromY: 1080, toX: 2200, toY: 1080, durationMilliseconds: 200, hand: .right, geometry: geometry) },
+            { try $0.magnify(x: 1920, y: 1080, scale: 1.5, durationMilliseconds: 200, geometry: geometry) },
+            { try $0.rotate(x: 1920, y: 1080, degrees: 45, durationMilliseconds: 200, geometry: geometry) }
+        ]
+        let messages = IndigoMessages(runtime: try PrivateRuntime())
+        for operation in operations {
+            let cancellation = InputInterruption()
+            let client = FailingHIDClient(failureIndex: nil)
+            client.onSend = { index in if index == 2 { cancellation.request() } }
+            let controller = SimulatorHIDController(client: client, messages: messages, interruption: cancellation)
+            XCTAssertThrowsError(try operation(controller)) {
+                XCTAssertTrue(String(describing: $0).contains("interrupted"))
+            }
+            XCTAssertEqual(client.pinches, [false, true, false])
+        }
+    }
+
+    func testInterruptionAfterNeutralGazeDoesNotStartPinch() throws {
+        let cancellation = InputInterruption()
+        let client = FailingHIDClient(failureIndex: nil)
+        client.onSend = { _ in cancellation.request() }
+        let controller = SimulatorHIDController(
+            client: client, messages: IndigoMessages(runtime: try PrivateRuntime()), interruption: cancellation
+        )
+        XCTAssertThrowsError(try controller.click(x: 1920, y: 1080, geometry: .init(width: 3840, height: 2160)))
+        XCTAssertEqual(client.pinches, [false])
+    }
+
+    func testInterruptionReleasesHomeAndAllOwnedKeys() throws {
+        let messages = IndigoMessages(runtime: try PrivateRuntime())
+        let homeCancellation = InputInterruption()
+        let homeClient = FailingHIDClient(failureIndex: nil)
+        homeClient.onSend = { _ in homeCancellation.request() }
+        let home = SimulatorHIDController(client: homeClient, messages: messages, interruption: homeCancellation)
+        XCTAssertThrowsError(try home.home())
+        XCTAssertEqual(homeClient.keys.map(\.operation), [1, 2])
+
+        let keyCancellation = InputInterruption()
+        let keyClient = FailingHIDClient(failureIndex: nil)
+        keyClient.onSend = { index in if index == 2 { keyCancellation.request() } }
+        let key = SimulatorHIDController(client: keyClient, messages: messages, interruption: keyCancellation)
+        XCTAssertThrowsError(try key.keyChord([0xE0, 0xE1, 0x04]))
+        XCTAssertEqual(keyClient.keys.map(\.usage), [0xE0, 0xE1, 0xE1, 0xE0])
+        XCTAssertEqual(keyClient.keys.map(\.operation), [1, 1, 2, 2])
+    }
+
+    func testEveryGestureMessageBoundaryStopsAndReleasesExactlyOwnedInput() throws {
+        let geometry = DisplayGeometry(width: 3840, height: 2160)
+        let operations: [(String, (SimulatorHIDController) throws -> Void)] = [
+            ("click-left", { try $0.click(x: 0, y: 0, hand: .left, geometry: geometry) }),
+            ("click-right", { try $0.click(x: 3839, y: 2159, geometry: geometry) }),
+            ("long-press", { try $0.longPress(x: 1920, y: 1080, durationMilliseconds: 1, geometry: geometry) }),
+            ("double-click", { try $0.doubleClick(x: 1920, y: 1080, geometry: geometry) }),
+            ("drag-left", { try $0.drag(fromX: 0, fromY: 0, toX: 3839, toY: 2159, durationMilliseconds: 1, hand: .left, geometry: geometry) }),
+            ("drag-right", { try $0.drag(fromX: 3839, fromY: 2159, toX: 0, toY: 0, durationMilliseconds: 1, hand: .right, geometry: geometry) }),
+            ("magnify-minimum", { try $0.magnify(x: 1920, y: 1080, scale: 0.4, durationMilliseconds: 1, geometry: geometry) }),
+            ("magnify-maximum", { try $0.magnify(x: 1920, y: 1080, scale: 2.5, durationMilliseconds: 1, geometry: geometry) }),
+            ("rotate-negative", { try $0.rotate(x: 1920, y: 1080, degrees: -180, durationMilliseconds: 1, geometry: geometry) }),
+            ("rotate-positive", { try $0.rotate(x: 1920, y: 1080, degrees: 180, durationMilliseconds: 1, geometry: geometry) })
+        ]
+        let messages = IndigoMessages(runtime: try PrivateRuntime())
+        for (name, operation) in operations {
+            let baseline = FailingHIDClient(failureIndex: nil)
+            try operation(SimulatorHIDController(client: baseline, messages: messages))
+            for index in 1...baseline.sentCount {
+                let cancellation = InputInterruption()
+                let client = FailingHIDClient(failureIndex: nil)
+                client.onSend = { sent in if sent == index { cancellation.request() } }
+                let controller = SimulatorHIDController(client: client, messages: messages, interruption: cancellation)
+                XCTAssertThrowsError(try operation(controller), "\(name) message \(index)")
+                var expected = Array(baseline.pinches.prefix(index))
+                if expected.last == true { expected.append(false) }
+                XCTAssertEqual(client.pinches, expected, "\(name) message \(index)")
+                XCTAssertEqual(client.handStates.last, 0, "\(name) left/right release")
+            }
+        }
+    }
+
+    func testMaximumHoldIsInterruptibleAndReportsReleaseFailure() throws {
+        let cancellation = InputInterruption()
+        let client = FailingHIDClient(failureIndex: 3)
+        client.onSend = { index in if index == 2 { cancellation.request() } }
+        let controller = SimulatorHIDController(
+            client: client, messages: IndigoMessages(runtime: try PrivateRuntime()), interruption: cancellation
+        )
+        let start = ContinuousClock.now
+        XCTAssertThrowsError(try controller.longPress(
+            x: 1920, y: 1080, durationMilliseconds: 60_000,
+            geometry: .init(width: 3840, height: 2160)
+        )) {
+            XCTAssertTrue(String(describing: $0).contains("interrupted"))
+            XCTAssertTrue(String(describing: $0).contains("release failed"))
+        }
+        XCTAssertLessThan(start.duration(to: .now), .seconds(3))
+        XCTAssertEqual(client.pinches, [false, true, false])
+    }
+
+    func testEveryKeyBoundaryReleasesRemainingKeysWithoutDuplicateRelease() throws {
+        let usages: [UInt32] = [0xE0, 0xE1, 0x04]
+        let messages = IndigoMessages(runtime: try PrivateRuntime())
+        for stop in 1...6 {
+            let cancellation = InputInterruption()
+            let client = FailingHIDClient(failureIndex: nil)
+            client.onSend = { index in if index == stop { cancellation.request() } }
+            let controller = SimulatorHIDController(client: client, messages: messages, interruption: cancellation)
+            XCTAssertThrowsError(try controller.keyChord(usages))
+            var pressed = Set<UInt32>()
+            for event in client.keys {
+                if event.operation == 1 {
+                    XCTAssertTrue(pressed.insert(event.usage).inserted)
+                } else {
+                    XCTAssertNotNil(pressed.remove(event.usage), "duplicate or unowned release")
+                }
+            }
+            XCTAssertTrue(pressed.isEmpty)
+            XCTAssertEqual(client.keys.count, 2 * min(stop, usages.count))
+        }
+    }
+
+    func testInterruptedTextDoesNotContinueTyping() throws {
+        let cancellation = InputInterruption()
+        let client = FailingHIDClient(failureIndex: nil)
+        client.onSend = { index in if index == 2 { cancellation.request() } }
+        let controller = SimulatorHIDController(
+            client: client, messages: IndigoMessages(runtime: try PrivateRuntime()), interruption: cancellation
+        )
+        XCTAssertThrowsError(try controller.typeText(KeyboardTextPlan("ABC 123")))
+        XCTAssertEqual(client.keys.map(\.usage), [0xE1, 0x04, 0x04, 0xE1])
+        XCTAssertEqual(client.keys.map(\.operation), [1, 1, 2, 2])
+    }
+
     func testFailedHomeDownStillReleasesButton() throws {
         let client = FailingHIDClient(failureIndex: 1)
         let controller = SimulatorHIDController(
@@ -217,7 +370,9 @@ final class SimulatorHIDControllerTests: XCTestCase {
 private final class FailingHIDClient: NSObject, SimulatorHIDClientMessaging {
     let failureIndices: Set<Int>
     var sentCount = 0
+    var onSend: ((Int) -> Void)?
     var pinches: [Bool] = []
+    var handStates: [UInt8] = []
     var headPoses: [[Float]] = []
     var keys: [(usage: UInt32, operation: UInt32)] = []
 
@@ -243,11 +398,12 @@ private final class FailingHIDClient: NSObject, SimulatorHIDClientMessaging {
         completion: @escaping @Sendable (Error?) -> Void
     ) {
         sentCount += 1
+        onSend?(sentCount)
         if message.loadUnaligned(fromByteOffset: 0x30, as: UInt32.self) == 302 {
-            pinches.append(
-                message.loadUnaligned(fromByteOffset: 0x38, as: UInt8.self) != 0
-                    || message.loadUnaligned(fromByteOffset: 0x3f, as: UInt8.self) != 0
-            )
+            let left = message.loadUnaligned(fromByteOffset: 0x38, as: UInt8.self) != 0
+            let right = message.loadUnaligned(fromByteOffset: 0x3f, as: UInt8.self) != 0
+            handStates.append((left ? 1 : 0) | (right ? 2 : 0))
+            pinches.append(left || right)
         } else if message.loadUnaligned(fromByteOffset: 0x30, as: UInt32.self) == 300 {
             headPoses.append([0x54, 0x58, 0x5c, 0x64, 0x68, 0x6c, 0x70].map {
                 message.loadUnaligned(fromByteOffset: $0, as: Float.self)

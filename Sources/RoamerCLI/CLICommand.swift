@@ -98,7 +98,9 @@ enum CLICommand: String, CaseIterable {
           Use the help from the executable you actually run; installed releases may differ.
           Spatial gaze, gesture and pose commands enable native Show Gaze Target.
           Read-only device commands never change its visibility (see indicator --help).
-          After automated camera changes, use handoff before returning to manual control.
+          Gaze and gestures at the native camera need no handoff.
+          After a separate pose override, use handoff before returning to manual control.
+          SIGINT/SIGTERM stop held input and attempt release; do not blindly replay it.
           For read-only device inventory: xcrun simctl list devices booted -j.
           Verify app behavior independently of command success.
         """
@@ -280,9 +282,11 @@ enum CLICommand: String, CaseIterable {
               roamer pose 0 0 0 0 0 0
 
             Notes:
-              Absolute pose, active for this Simulator boot until handoff or a
-              new native camera pose is published. Take a fresh screenshot.
-              Use roamer handoff after automated camera changes.
+              Absolute guest camera override, independent of Device Hub's camera.
+              Active for this boot until handoff or a new native camera pose
+              is published. Take a fresh screenshot. Only change pose when
+              a different viewpoint is needed; gaze and gestures do not
+              require it. Use roamer handoff to restore native camera alignment.
             """)
         case .handoff:
             .init(summary: "Restore the native mouse-control camera pose",

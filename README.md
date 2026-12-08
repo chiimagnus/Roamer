@@ -146,9 +146,10 @@ Do not substitute:
 If the head pose, window layout, or scene changes, take a new screenshot before choosing
 coordinates again.
 
-After automated camera changes, run `roamer handoff` before returning control
-to the user. This restores the native-published manual camera pose without
-hiding the gaze indicator. Preview its target with `roamer handoff --dry-run`.
+Gaze and gestures at the native viewpoint do not create a camera override.
+Only use `pose` when the viewpoint must change. After a Roamer pose override,
+`roamer handoff` restores native mouse alignment without hiding the gaze
+indicator. Preview the target with `roamer handoff --dry-run`.
 
 ## Current limits
 

@@ -25,7 +25,11 @@ package struct SimulatorService: Sendable {
     private let stateStore: SimulatorStateStore
 
     package init() {
-        stateStore = SimulatorStateStore()
+        self.init(stateStore: SimulatorStateStore())
+    }
+
+    init(stateStore: SimulatorStateStore) {
+        self.stateStore = stateStore
     }
 
 
@@ -156,13 +160,23 @@ package struct SimulatorService: Sendable {
     }
 
     package func reboot(_ device: SimulatorDevice) throws {
-        _ = try ProcessRunner.run(xcrun, ["simctl", "shutdown", device.udid])
-        _ = try ProcessRunner.run(xcrun, ["simctl", "boot", device.udid])
-        _ = try ProcessRunner.run(xcrun, ["simctl", "bootstatus", device.udid, "-b"])
+        let boot = try bootIdentifier(for: device)
+        try stateStore.withInputLock(udid: device.udid) {
+            try verifyBoot(boot, for: device)
+            _ = try ProcessRunner.run(xcrun, ["simctl", "shutdown", device.udid])
+            _ = try ProcessRunner.run(xcrun, ["simctl", "boot", device.udid])
+            _ = try ProcessRunner.run(xcrun, ["simctl", "bootstatus", device.udid, "-b"])
+        }
     }
 
     package func withInputLock<T>(for device: SimulatorDevice, _ operation: () throws -> T) throws -> T {
-        try stateStore.withInputLock(udid: device.udid, operation)
+        let boot = try bootIdentifier(for: device)
+        return try stateStore.withInputLock(udid: device.udid) {
+            try verifyBoot(boot, for: device)
+            let result = try operation()
+            try verifyBoot(boot, for: device)
+            return result
+        }
     }
 
     package func headPose(for device: SimulatorDevice) throws -> HeadPose {

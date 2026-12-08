@@ -135,8 +135,8 @@ struct CLI {
         case .home:
             try requireCount(rest, 0, usage: command.usage)
             let device = try simulator.bootedAVP()
-            try simulator.withInputLock(for: device) {
-                try SimulatorHIDController(udid: device.udid).home()
+            try withInterruptibleInput(for: device) { interruption in
+                try SimulatorHIDController(udid: device.udid, interruption: interruption).home()
             }
             print("simulator home: ok")
 
@@ -156,7 +156,9 @@ struct CLI {
                 x: x, y: y, z: z, yawDegrees: yaw, pitchDegrees: pitch, rollDegrees: roll
             )
             let device = try simulator.bootedAVP()
-            try simulator.setHeadPose(headPose, for: device)
+            try InputInterruption.withSignalHandling { _ in
+                try simulator.setHeadPose(headPose, for: device)
+            }
             print("simulator pose: ok")
 
         case .handoff:
@@ -170,7 +172,9 @@ struct CLI {
                 let target = try simulator.nativeHeadPose(for: device)
                 print(String(decoding: try encoder.encode(target), as: UTF8.self))
             } else {
-                try simulator.handoff(device)
+                try InputInterruption.withSignalHandling { _ in
+                    try simulator.handoff(device)
+                }
                 print("simulator handoff: native camera pose restored")
             }
 
@@ -178,8 +182,9 @@ struct CLI {
             try requireCount(rest, 1, usage: command.usage)
             let delta = try parseInt(rest[0], name: "delta")
             let device = try simulator.bootedAVP()
-            let crown = try SimulatorCrownController(udid: device.udid)
-            try crown.rotate(delta: delta)
+            try simulator.withInputLock(for: device) {
+                try SimulatorCrownController(udid: device.udid).rotate(delta: delta)
+            }
             print("simulator crown: ok")
 
         case .indicator:
@@ -191,15 +196,17 @@ struct CLI {
             default: throw RoamerError.message("indicator must be on or off: \(rest[0])")
             }
             let device = try simulator.bootedAVP()
-            _ = try SimulatorControlIndicator(udid: device.udid, visible: visible)
+            try simulator.withInputLock(for: device) {
+                _ = try SimulatorControlIndicator(udid: device.udid, visible: visible)
+            }
             print("simulator control indicator: \(visible ? "on" : "off")")
 
         case .key:
             try requireCount(rest, 1, usage: command.usage)
             let chord = try KeyboardChord(rest[0])
             let device = try simulator.bootedAVP()
-            try simulator.withInputLock(for: device) {
-                try SimulatorHIDController(udid: device.udid).keyChord(chord.usageCodes)
+            try withInterruptibleInput(for: device) { interruption in
+                try SimulatorHIDController(udid: device.udid, interruption: interruption).keyChord(chord.usageCodes)
             }
             print("simulator key: ok")
 
@@ -207,14 +214,14 @@ struct CLI {
             try requireCount(rest, 1, usage: command.usage)
             let plan = try KeyboardTextPlan(rest[0])
             let device = try simulator.bootedAVP()
-            let inputMode = try simulator.keyboardInputMode(for: device)
-            guard inputMode.supportsVerifiedTextTyping else {
-                throw RoamerError.message(
-                    "roamer type supports only the verified visionOS English (US) input mode; current mode: \(inputMode.identifier). Switch input modes manually inside the Simulator. Roamer does not switch them automatically."
-                )
-            }
-            try simulator.withInputLock(for: device) {
-                try SimulatorHIDController(udid: device.udid).typeText(plan)
+            try withInterruptibleInput(for: device) { interruption in
+                let inputMode = try simulator.keyboardInputMode(for: device)
+                guard inputMode.supportsVerifiedTextTyping else {
+                    throw RoamerError.message(
+                        "roamer type supports only the verified visionOS English (US) input mode; current mode: \(inputMode.identifier). Switch input modes manually inside the Simulator. Roamer does not switch them automatically."
+                    )
+                }
+                try SimulatorHIDController(udid: device.udid, interruption: interruption).typeText(plan)
             }
             print("simulator type: ok")
 
@@ -223,8 +230,7 @@ struct CLI {
             let x = try parseDouble(rest[0], name: "x")
             let y = try parseDouble(rest[1], name: "y")
             let device = try simulator.bootedAVP()
-            let geometry = try simulator.displayGeometry(for: device)
-            try withSpatialInput(for: device) { input in
+            try withSpatialInput(for: device) { input, geometry in
                 try input.gaze(x: x, y: y, geometry: geometry)
             }
             print("simulator gaze: ok")
@@ -239,8 +245,7 @@ struct CLI {
             let x = try parseDouble(parsed.arguments[0], name: "x")
             let y = try parseDouble(parsed.arguments[1], name: "y")
             let device = try simulator.bootedAVP()
-            let geometry = try simulator.displayGeometry(for: device)
-            try withSpatialInput(for: device) { input in
+            try withSpatialInput(for: device) { input, geometry in
                 try input.click(x: x, y: y, hand: parsed.hand, geometry: geometry)
             }
             print("simulator click: ok")
@@ -258,8 +263,7 @@ struct CLI {
                 ? parseDouble(parsed.arguments[2], name: "duration-ms")
                 : CLICommand.defaultLongPressMilliseconds
             let device = try simulator.bootedAVP()
-            let geometry = try simulator.displayGeometry(for: device)
-            try withSpatialInput(for: device) { input in
+            try withSpatialInput(for: device) { input, geometry in
                 try input.longPress(
                     x: x,
                     y: y,
@@ -280,8 +284,7 @@ struct CLI {
             let x = try parseDouble(parsed.arguments[0], name: "x")
             let y = try parseDouble(parsed.arguments[1], name: "y")
             let device = try simulator.bootedAVP()
-            let geometry = try simulator.displayGeometry(for: device)
-            try withSpatialInput(for: device) { input in
+            try withSpatialInput(for: device) { input, geometry in
                 try input.doubleClick(x: x, y: y, hand: parsed.hand, geometry: geometry)
             }
             print("simulator double-click: ok")
@@ -299,8 +302,7 @@ struct CLI {
                 ? parseDouble(rest[3], name: "duration-ms")
                 : CLICommand.defaultGestureMilliseconds
             let device = try simulator.bootedAVP()
-            let geometry = try simulator.displayGeometry(for: device)
-            try withSpatialInput(for: device) { input in
+            try withSpatialInput(for: device) { input, geometry in
                 try input.magnify(
                     x: x,
                     y: y,
@@ -324,8 +326,7 @@ struct CLI {
                 ? parseDouble(rest[3], name: "duration-ms")
                 : CLICommand.defaultGestureMilliseconds
             let device = try simulator.bootedAVP()
-            let geometry = try simulator.displayGeometry(for: device)
-            try withSpatialInput(for: device) { input in
+            try withSpatialInput(for: device) { input, geometry in
                 try input.rotate(
                     x: x,
                     y: y,
@@ -351,8 +352,7 @@ struct CLI {
                 ? parseDouble(parsed.arguments[4], name: "duration-ms")
                 : CLICommand.defaultGestureMilliseconds
             let device = try simulator.bootedAVP()
-            let geometry = try simulator.displayGeometry(for: device)
-            try withSpatialInput(for: device) { input in
+            try withSpatialInput(for: device) { input, geometry in
                 try input.drag(
                     fromX: fromX,
                     fromY: fromY,
@@ -367,14 +367,29 @@ struct CLI {
         }
     }
 
+    private func withInterruptibleInput(
+        for device: SimulatorDevice,
+        _ operation: (InputInterruption) throws -> Void
+    ) throws {
+        try InputInterruption.withSignalHandling { interruption in
+            try simulator.withInputLock(for: device) {
+                try interruption.check()
+                try operation(interruption)
+            }
+        }
+    }
+
     private func withSpatialInput(
         for device: SimulatorDevice,
-        _ operation: (SimulatorHIDController) throws -> Void
+        _ operation: (SimulatorHIDController, DisplayGeometry) throws -> Void
     ) throws {
-        try simulator.withInputLock(for: device) {
+        try withInterruptibleInput(for: device) { interruption in
+            let geometry = try simulator.displayGeometry(for: device)
             let headPose = try simulator.headPose(for: device)
-            let input = try SimulatorHIDController(udid: device.udid, headPose: headPose)
-            try operation(input)
+            let input = try SimulatorHIDController(
+                udid: device.udid, headPose: headPose, interruption: interruption
+            )
+            try operation(input, geometry)
         }
     }
 
