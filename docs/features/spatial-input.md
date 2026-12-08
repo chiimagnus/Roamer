@@ -52,33 +52,39 @@ and to the virtual headset remote service. The remote `getPose:` reads the
 native-published reference; it is not a readback of Roamer's separate HID
 override. The native camera is not overwritten by Roamer.
 
-Ordinary gaze and gestures at the native camera do not create a pose
-override, so they do not need a separate handoff. Only use `pose` when the
-viewpoint must change.
+## Camera control and handoff
+
+Keep camera changes explicit. Gaze and gestures at the native viewpoint do not
+create an override. Use `pose` only when the viewpoint must change, then
+`handoff` at the end of the automation sequence, including recoverable failures.
+
+`handoff` sends the last native-published pose through HID, clears Roamer's
+override and preserves the gaze indicator. The view may return to the manual
+position; the next native mouse movement supplies the user's gaze.
+`handoff --dry-run` reports the native target without changing state.
+A CLI invocation cannot know when a multi-command sequence ends.
+The per-device lock coordinates Roamer processes, not Device Hub.
+
+**Decision (2026-12-09): retain explicit handoff.** The `screenshot --pose`
+prototype (temporary viewpoint followed by automatic camera restoration)
+was tested and rejected. It leaves the camera states separate, and the
+captured pixels no longer describe the restored viewpoint.
+Keep screenshots observational; do not reintroduce the option, per-command
+camera resets, or an additional control-session mechanism.
 
 The native UI's `PalomaSimConfiguration.setPose` updates its in-process
-`PalomaSimController`. The separately accessible virtual-headset remote
-service's `setPose:` publishes a guest-side reference and is not that
-controller setter. No cross-process camera setter or callback has been
-verified that updates the host controller from Roamer. Isolated Simulator
-experiments confirmed that writing the remote service as well as HID does
-not correct the offset of an unchanged native-reference gaze ray. Do not
-add host injection, pointer monitoring, timed resets, or a second session
-protocol to simulate shared ownership.
+`PalomaSimController`. The remote service's `setPose:` is a different setter.
+Isolated experiments confirmed that writing both remote and HID poses does
+not correct an unchanged native-reference gaze ray. No reliable external
+interface to update the native controller has been verified.
+Reconsider explicit handoff only if a shared native camera state can be
+verified with actual mouse/gaze/click alignment, without host injection,
+pointer monitoring or timed resets.
 
-After a Roamer pose override, run `roamer handoff` before returning control
-to the user. This sends the native-published pose
-through HID, clears Roamer's override, and preserves the gaze indicator.
-The view may return to its previous manual position. The next native mouse
-movement supplies the user's gaze. `roamer handoff --dry-run` reads the native
-target as JSON without changing input or state. Individual CLI invocations
-cannot infer the end of a multi-command automation sequence.
-The lock only coordinates updated Roamer processes, not Device Hub.
-Do not equate HID delivery with a verified manual handoff; actual alignment
-still requires real Simulator acceptance. The manual A/B test on visionOS
-27.2 confirmed an offset after a Roamer pose override and exact mouse/gaze
-alignment after restoring the native pose; it did not establish shared
-camera ownership or automatic takeover after an override.
+A manual A/B test on visionOS 27.2 confirmed mouse/gaze alignment after
+handoff, not shared camera ownership or automatic takeover.
+
+## Input failure and recovery
 
 On input failure, SIGINT, or SIGTERM, stop the remaining sequence and attempt
 to release only the pressed/pinched state owned by this run. Wait for an
@@ -100,13 +106,15 @@ Extend the ABI only when the platform message itself is different.
 
 ## Verification
 
-Verify actual click/drag/magnify/rotate callbacks (including drag direction
-and gesture values after translated and rotated head poses), visual changes after pose,
-actual Crown changes in a progressive immersive space and restoration to the
-initial state. Confirm host focus and pointer remain unchanged. Verify the
-native gaze target and actual click target agree when switching between CLI
-and manual mouse control, including nonzero translation and rotation, after
-an interrupted gesture, and after manual camera movement. Check that status,
-screenshot, observe, audio and recording preserve indicator visibility.
+Verify actual gesture callbacks, including drag direction and gesture values
+under translated and rotated head poses. Verify pose changes visually.
+Require actual Crown changes and restoration in a progressive immersive
+space; the 27.2 retest did not establish a reversible mapping (the native
+getter was nonmonotonic and opposite deltas did not restore the initial value).
+
+Verify manual gaze/click alignment after handoff, including nonzero poses,
+interrupted gestures and native camera movement. Confirm host focus and
+pointer remain unchanged. Status, screenshot, observe, audio and recording
+must preserve indicator visibility.
 
 See [Testing and acceptance](../testing.md).

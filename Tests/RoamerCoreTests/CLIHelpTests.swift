@@ -120,6 +120,15 @@ final class CLIHelpTests: XCTestCase {
         }
     }
 
+    func testScreenshotDoesNotAcceptCameraOverride() throws {
+        let help = try invoke(["screenshot", "--help"]).stdout
+        XCTAssertFalse(help.contains("--pose"))
+        let pose = ["--pose", "0", "0", "0", "0", "0", "0"]
+        for path in [[], ["/tmp/unused.png"]] {
+            assertFailure(["screenshot"] + path + pose, contains: "Usage: roamer screenshot [path]")
+        }
+    }
+
     func testHelpDescribesConsumerContracts() throws {
         let record = try invoke(["record", "--help"]).stdout
         for term in ["--size", "--fps", "--codec", "--bitrate", "--native", "--keep-raw",

@@ -162,10 +162,11 @@ Do not substitute:
 If the head pose, window layout, or scene changes, take a new screenshot before choosing
 coordinates again.
 
-Gaze and gestures at the native viewpoint do not create a camera override.
-Only use `pose` when the viewpoint must change. After a Roamer pose override,
-`roamer handoff` restores native mouse alignment without hiding the gaze
-indicator. Preview the target with `roamer handoff --dry-run`.
+Screenshots, gaze and gestures at the native viewpoint do not change the camera.
+Use `pose` only when needed. After a pose override, run `roamer handoff` on the
+same Simulator before returning control to the user; the gaze indicator stays
+visible if already enabled. See
+[camera control and handoff](docs/features/spatial-input.md#camera-control-and-handoff).
 
 ## Current limits
 
