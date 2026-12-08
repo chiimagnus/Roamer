@@ -31,6 +31,7 @@ package final class SimulatorHIDController {
     init(
         client: SimulatorHIDClientMessaging,
         messages: IndigoMessages,
+        headPose: HeadPose = .identity,
         interruption: InputInterruption = InputInterruption(),
         showIndicator: @escaping () throws -> Void = {}
     ) {
@@ -38,7 +39,7 @@ package final class SimulatorHIDController {
         self.messages = messages
         self.showIndicator = showIndicator
         self.interruption = interruption
-        headPose = .identity
+        self.headPose = headPose
     }
 
     package func home() throws {
@@ -104,7 +105,8 @@ package final class SimulatorHIDController {
         try prepareSpatialInput()
         try send(
             messages.collection(
-                gazeRay: headPose.gazeRay(for: angles),
+                headPose: headPose,
+                gazeAngles: angles,
                 pinchingRight: false
             )
         )
@@ -162,7 +164,7 @@ package final class SimulatorHIDController {
         )
         try prepareSpatialInput()
         try twoHandGesture(
-            gazeRay: headPose.gazeRay(for: angles),
+            gazeAngles: angles,
             samples: samples,
             durationMilliseconds: durationMilliseconds
         )
@@ -182,7 +184,7 @@ package final class SimulatorHIDController {
         )
         try prepareSpatialInput()
         try twoHandGesture(
-            gazeRay: headPose.gazeRay(for: angles),
+            gazeAngles: angles,
             samples: samples,
             durationMilliseconds: durationMilliseconds
         )
@@ -215,11 +217,10 @@ package final class SimulatorHIDController {
         let firstPose = poses[0]
         let lastPose = poses[poses.count - 1]
 
-        let gazeRay = headPose.gazeRay(for: start)
         try prepareSpatialInput()
         try send(
             collection(
-                gazeRay: gazeRay,
+                gazeAngles: start,
                 hand: hand,
                 pinching: false,
                 handPose: firstPose
@@ -232,7 +233,7 @@ package final class SimulatorHIDController {
         do {
             try send(
                 collection(
-                    gazeRay: gazeRay,
+                    gazeAngles: start,
                     hand: hand,
                     pinching: true,
                     handPose: firstPose
@@ -245,7 +246,7 @@ package final class SimulatorHIDController {
                 releasePose = pose
                 try send(
                     collection(
-                        gazeRay: gazeRay,
+                        gazeAngles: start,
                         hand: hand,
                         pinching: true,
                         handPose: pose
@@ -256,7 +257,7 @@ package final class SimulatorHIDController {
 
             try send(
                 collection(
-                    gazeRay: gazeRay,
+                    gazeAngles: start,
                     hand: hand,
                     pinching: false,
                     handPose: lastPose
@@ -265,7 +266,7 @@ package final class SimulatorHIDController {
         } catch {
             throw inputFailure(error, releasing: [{
                 try self.send(self.collection(
-                    gazeRay: gazeRay, hand: hand, pinching: false, handPose: releasePose
+                    gazeAngles: start, hand: hand, pinching: false, handPose: releasePose
                 ))
             }])
         }
@@ -277,10 +278,9 @@ package final class SimulatorHIDController {
         holdMilliseconds: Double,
         hand: HandSide
     ) throws {
-        let gazeRay = headPose.gazeRay(for: angles)
         try send(
             collection(
-                gazeRay: gazeRay,
+                gazeAngles: angles,
                 hand: hand,
                 pinching: false
             )
@@ -291,7 +291,7 @@ package final class SimulatorHIDController {
         do {
             try send(
                 collection(
-                    gazeRay: gazeRay,
+                    gazeAngles: angles,
                     hand: hand,
                     pinching: true
                 )
@@ -299,21 +299,21 @@ package final class SimulatorHIDController {
             try interruption.pause(seconds: holdMilliseconds / 1000)
             try send(
                 collection(
-                    gazeRay: gazeRay,
+                    gazeAngles: angles,
                     hand: hand,
                     pinching: false
                 )
             )
         } catch {
             throw inputFailure(error, releasing: [{
-                try self.send(self.collection(gazeRay: gazeRay, hand: hand, pinching: false))
+                try self.send(self.collection(gazeAngles: angles, hand: hand, pinching: false))
             }])
         }
         try interruption.check()
     }
 
     private func twoHandGesture(
-        gazeRay: GazeRay,
+        gazeAngles: GazeAngles,
         samples: [HandPosePair],
         durationMilliseconds: Double
     ) throws {
@@ -322,7 +322,8 @@ package final class SimulatorHIDController {
 
         try send(
             messages.collection(
-                gazeRay: gazeRay,
+                headPose: headPose,
+                gazeAngles: gazeAngles,
                 leftHandPose: first.left,
                 rightHandPose: first.right
             )
@@ -334,7 +335,8 @@ package final class SimulatorHIDController {
         do {
             try send(
                 messages.collection(
-                    gazeRay: gazeRay,
+                    headPose: headPose,
+                    gazeAngles: gazeAngles,
                     pinchingLeft: true,
                     leftHandPose: first.left,
                     pinchingRight: true,
@@ -348,7 +350,8 @@ package final class SimulatorHIDController {
                 releasePose = sample
                 try send(
                     messages.collection(
-                        gazeRay: gazeRay,
+                        headPose: headPose,
+                        gazeAngles: gazeAngles,
                         pinchingLeft: true,
                         leftHandPose: sample.left,
                         pinchingRight: true,
@@ -360,7 +363,8 @@ package final class SimulatorHIDController {
 
             try send(
                 messages.collection(
-                    gazeRay: gazeRay,
+                    headPose: headPose,
+                    gazeAngles: gazeAngles,
                     leftHandPose: last.left,
                     rightHandPose: last.right
                 )
@@ -368,7 +372,8 @@ package final class SimulatorHIDController {
         } catch {
             throw inputFailure(error, releasing: [{
                 try self.send(self.messages.collection(
-                    gazeRay: gazeRay, leftHandPose: releasePose.left, rightHandPose: releasePose.right
+                    headPose: self.headPose,
+                    gazeAngles: gazeAngles, leftHandPose: releasePose.left, rightHandPose: releasePose.right
                 ))
             }])
         }
@@ -392,7 +397,7 @@ package final class SimulatorHIDController {
     }
 
     private func collection(
-        gazeRay: GazeRay,
+        gazeAngles: GazeAngles,
         hand: HandSide,
         pinching: Bool,
         handPose: HandPose = .selection
@@ -400,13 +405,15 @@ package final class SimulatorHIDController {
         switch hand {
         case .left:
             return try messages.collection(
-                gazeRay: gazeRay,
+                headPose: headPose,
+                gazeAngles: gazeAngles,
                 pinchingLeft: pinching,
                 leftHandPose: handPose
             )
         case .right:
             return try messages.collection(
-                gazeRay: gazeRay,
+                headPose: headPose,
+                gazeAngles: gazeAngles,
                 pinchingRight: pinching,
                 rightHandPose: handPose
             )

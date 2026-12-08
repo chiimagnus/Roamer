@@ -41,6 +41,10 @@ Visibility is not input ownership or a handoff protocol.
 
 Roamer reads current display geometry and resolves the effective head pose
 before projecting gaze rays and sending hand trajectories through Simulator HID.
+Build gaze and both hands from the same effective head pose at the shared
+collection-message boundary. Transform hand positions with rotation and
+translation, hand orientations with rotation, and gaze directions with rotation
+only. This also applies to release messages after failures and interruption.
 Xcode's native `PalomaSimController` publishes its camera both to Simulator HID
 and to the virtual headset remote service. The remote `getPose:` reads the
 native-published reference; it is not a readback of Roamer's separate HID
@@ -53,10 +57,12 @@ viewpoint must change.
 The native UI's `PalomaSimConfiguration.setPose` updates its in-process
 `PalomaSimController`. The separately accessible virtual-headset remote
 service's `setPose:` publishes a guest-side reference and is not that
-controller setter. No cross-process camera setter or callback has been verified that updates
-the host controller from Roamer. Writing the remote service as well as HID
-is not evidence of shared ownership. Do not add host injection, pointer monitoring, timed resets,
-or a second session protocol to simulate it.
+controller setter. No cross-process camera setter or callback has been
+verified that updates the host controller from Roamer. Isolated Simulator
+experiments confirmed that writing the remote service as well as HID does
+not correct the offset of an unchanged native-reference gaze ray. Do not
+add host injection, pointer monitoring, timed resets, or a second session
+protocol to simulate shared ownership.
 
 After a Roamer pose override, run `roamer handoff` before returning control
 to the user. This sends the native-published pose
@@ -92,7 +98,8 @@ Extend the ABI only when the platform message itself is different.
 
 ## Verification
 
-Verify actual click/drag/magnify/rotate callbacks, visual changes after pose,
+Verify actual click/drag/magnify/rotate callbacks (including drag direction
+and gesture values after translated and rotated head poses), visual changes after pose,
 actual Crown changes in a progressive immersive space and restoration to the
 initial state. Confirm host focus and pointer remain unchanged. Verify the
 native gaze target and actual click target agree when switching between CLI

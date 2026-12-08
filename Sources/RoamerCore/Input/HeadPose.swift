@@ -122,6 +122,13 @@ package struct HeadPose: Codable, Equatable, Sendable {
         )
     }
 
+    /// Hand trajectories are head-relative; Paloma HID hand positions are world-relative.
+    /// Use the same rigid transform as the gaze ray, including translation for points.
+    func worldHandPosition(_ local: HandPose) -> HandPose {
+        let rotated = localToWorld(Vector3(x: Double(local.x), y: Double(local.y), z: Double(local.z)))
+        return HandPose(x: Float(rotated.x + Double(x)), y: Float(rotated.y + Double(y)), z: Float(rotated.z + Double(z)))
+    }
+
     private func localToWorld(_ vector: Vector3) -> Vector3 {
         let orientation = Vector3(
             x: Double(quaternionX),

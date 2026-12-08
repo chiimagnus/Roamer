@@ -44,14 +44,8 @@ final class IndigoMessagesTests: XCTestCase {
         let messages = IndigoMessages(runtime: runtime)
 
         let message = try messages.collection(
-            gazeRay: GazeRay(
-                originX: 0,
-                originY: 0,
-                originZ: 0,
-                directionX: 0,
-                directionY: 0,
-                directionZ: -1
-            ),
+            headPose: .identity,
+            gazeAngles: GazeAngles(yaw: 0, pitch: 0),
             pinchingRight: true,
             rightHandPose: HandPose(x: 0.4, y: 0.5, z: -0.6)
         )
@@ -74,14 +68,8 @@ final class IndigoMessagesTests: XCTestCase {
         let messages = IndigoMessages(runtime: runtime)
 
         let message = try messages.collection(
-            gazeRay: GazeRay(
-                originX: 0,
-                originY: 0,
-                originZ: 0,
-                directionX: 0,
-                directionY: 0,
-                directionZ: -1
-            ),
+            headPose: .identity,
+            gazeAngles: GazeAngles(yaw: 0, pitch: 0),
             pinchingLeft: true,
             leftHandPose: HandPose(x: -0.4, y: 0.5, z: -0.6)
         )

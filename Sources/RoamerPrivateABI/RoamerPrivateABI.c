@@ -64,7 +64,11 @@ void *RoamerBuildPalomaCollection(
     bool pinchingRight,
     float rightHandX,
     float rightHandY,
-    float rightHandZ
+    float rightHandZ,
+    float handQuaternionX,
+    float handQuaternionY,
+    float handQuaternionZ,
+    float handQuaternionW
 ) {
     RoamerPalomaCollectionBuilder build = (RoamerPalomaCollectionBuilder)builder;
     RoamerPalomaRay ray = {
@@ -72,6 +76,9 @@ void *RoamerBuildPalomaCollection(
         .direction = { directionX, directionY, directionZ, 0 },
     };
 
+    const simd_float4 handOrientation = {
+        handQuaternionX, handQuaternionY, handQuaternionZ, handQuaternionW
+    };
     return build(
         eventKind,
         &ray,
@@ -80,11 +87,11 @@ void *RoamerBuildPalomaCollection(
         0,
         0,
         (simd_float3){ leftHandX, leftHandY, leftHandZ },
-        (simd_float4){ 0, 0, 0, 1 },
+        handOrientation,
         pinchingRight ? 1 : 0,
         0,
         (simd_float3){ rightHandX, rightHandY, rightHandZ },
-        (simd_float4){ 0, 0, 0, 1 },
+        handOrientation,
         0
     );
 }
