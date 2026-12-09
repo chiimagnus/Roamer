@@ -85,7 +85,7 @@ let geometry = try scene.decodeManifest(RoamerScene.self)
 // Attach capture.manifestData and capture.screenshotPNG to the test report.
 ```
 
-Use `perform(_:) with RoamerInput` for spatial input and keyboard chords/text.
+Use `perform(_:)` with `RoamerInput` for spatial input and keyboard chords/text.
 `RoamerPixel` is measured in original screenshot pixels; never use an AX frame
 or a scene coordinate as a pixel. Durations are milliseconds, angles degrees.
 `press(nodeID:)` requires a current native AX node of the bound App PID.

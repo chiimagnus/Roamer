@@ -14,6 +14,8 @@ Do not use a device with another active controller or outstanding pose override.
 ```sh
 cd ../HappyPianist
 bash scripts/test-roamer.sh <test-device-UDID>
+bash scripts/test-roamer.sh <test-device-UDID> recording
+ROAMER_TEST_REVISION=<roamer-commit> bash scripts/test-roamer.sh <test-device-UDID> spatial
 ```
 
 The actual consumer now owns the test code, viewpoints, test-only package
@@ -100,6 +102,64 @@ including media-verification.json and first/last frame montage) and
 `../HappyPianist/.build/TestResults/roamer.pEnppRdl/` (failed run).
 This establishes recording and evidence association, not performer motion quality.
 
+### Common score interval and structured evidence
+
+The next run used four 12-second recordings of the same reference score and
+verified that each covers score time **16–24 s**. The original MOV and WAV
+48 kHz stereo PCM were bit-identical for all four takes. The independent
+verifier checked source SHA-256, full decoding, original packet timestamps,
+receipt identity, nonzero audio, and reference-waveform alignment. The
+originals were not trimmed or reencoded. Results:
+
+| View | Score start (s) | Offset in original MOV for score 16–24 s | Frames | Waveform correlation |
+| --- | ---: | --- | ---: | ---: |
+| Full stage | 13.33525 | 2.66475–10.66475 | 360 | 0.9950 |
+| Hands | 13.974 | 2.026–10.026 | 354 | 0.9910 |
+| Overhead | 13.96325 | 2.03675–10.03675 | 359 | 0.9395 |
+| Pedals | 13.7495 | 2.2505–10.2505 | 359 | 0.9925 |
+
+The 4 kHz search grid gives 0.25 ms offset resolution, not a guarantee of
+physical A/V timing accuracy. The recording first-frame offset relative to
+its audio origin was −14.01 to −3.29 ms. There were 354–360 frames per take,
+not an asserted constant frame rate. Inspected an actual four-view montage at
+score time 20 s. The XCUITest passed in 180.668 s; host, guest and attachment
+export exited 0. The first media verifier failed because container packet
+boundaries caused one 1-LSB difference after downsampling. Comparison at
+native sample rate passed exactly. A null-output muxer's coarser output
+time base also produced timestamp warnings despite strictly increasing
+original timestamps; decoding with the demux time base passed without those
+warnings. The corrected verifier exited 0 on the unchanged evidence.
+Local evidence: `../HappyPianist/.build/TestResults/roamer.VFrwaht1/`, including
+`alignment.json`, `aligned-20s.png`, and `verification-final.exit`.
+
+### Fixed-revision external consumer and actual spatial input
+
+`ROAMER_TEST_REVISION=f644e211f9df19cc9f59ed1decc11e2d13fbb47f` resolved the
+Roamer source-control dependency from the sibling local Git repository in
+an isolated copy of the actual consumer test project. `Package.resolved`
+contained the exact revision, the host built from its Git archive, and
+the actual visionOS Runner compiled and imported the pinned module. This
+is a reproducible immutable local dependency, not a remote release.
+
+`testRecitalSpatial()` passed in 89.159 s, with guest, host and attachment
+export all exiting 0. The actual screen-calibrated drag changed the paused
+playback position from 0 to 29.56404 s in native AX; the independent XCTest
+clock agreed. The native scene contained 833 entities, including the stage
+and piano, and 318 model bounds. The debugger detached; the scale and
+position survived camera restoration. Native AX Press started playback;
+XCTest then verified progress, paused and returned to the library.
+Local evidence: `../HappyPianist/.build/TestResults/roamer.wLhN35Vj/` (pinned
+build/resolve logs, xcresult, original PNG/JSON, and exit statuses).
+The real consumer changes are in HappyPianist `ac857880`.
+
+The earlier scene expression failed in a larger real scene after 10 s.
+Unique LLDB local identifiers avoid expression-symbol collisions, and the
+capture budget is now 30 s inside the existing 60 s watchdog. Actual native
+AX was unavailable when the Simulator's automation accessibility service
+was disabled after XCTest exited; the live XCUITest AX observations and
+Press succeeded without modifying system settings. No fake AX tree or
+scene fallback was introduced.
+
 ## Real host lifecycle tests
 
 On a dedicated booted Simulator, install the independently built Fixture and
@@ -147,13 +207,36 @@ the audio route. Local evidence:
 The preceding setup failure is preserved in
 `.build/acceptance/automation-recording-20261209-160833/`.
 
+### Final regression and release preparation
+
+On the final implementation revision `f644e21`, `swift test` exited 0:
+198 tests, 196 passed, two opt-in real tests skipped. Both opt-in tests were
+then run separately with fresh output roots on the dedicated visionOS 27.2
+Simulator and passed (149.704 s camera/ownership/recovery; 40.515 s recording).
+The invalid-coordinate request failed without changing the Fixture oracle;
+actual before/changed/restored screenshots were reviewed. The recording
+cases completed at 3 s, requested early completion at 2.272 s, and recovered
+with another 3 s capture. Four interruption cases produced failed receipts,
+with the tested camera lock and audio route restored. Both commands exited 0.
+The booted-device inventory and foreground App at the two host snapshots
+matched. Pointer coordinates differed between snapshots; no unchanged-pointer
+claim is made from these observations. Evidence:
+`.build/acceptance/issue26-final-fixture-20261209-164955/`.
+
+The local Release build, CLI root/help/version and test-session help passed.
+Architecture is arm64 and the load command specifies macOS 26.6 minimum.
+The local archive contains only the executable and original LICENSE. Evidence:
+`.build/acceptance/issue26-release-local/`. The executable still reports 0.3.0;
+this is a local development build, not a published release of the new API.
+Remote tag, main CI, release and Homebrew publication require separate approval.
+
 ## Limits
 
 The test viewpoints are calibrated to the HappyPianist stage, not
-universal presets. Its static preview does not prove completed performer
-motion or recording. The actual consumer integration is local; a published
-fixed-version dependency is still pending. Actual rendered-frame readiness
-is not guaranteed by the pose acknowledgement. Boot replacement is covered
+universal presets. Its static preview and real audio recording do not prove
+completed performer motion. The immutable local dependency was resolved and
+run successfully; publication of a remotely available version is separate.
+Actual rendered-frame readiness is not guaranteed by the pose acknowledgement. Boot replacement is covered
 by state-store and identity tests, not by a real reboot during a session;
 that requires separate permission to interrupt a dedicated device. The
 custom device-set path is checked by the existing inventory/identity tests,
@@ -162,6 +245,11 @@ but has not been exercised by a real external XCUITest; provision a separate
 covered at the state-store boundary; deliberate takeover of another user's
 camera was not tested. A real manual camera move during a scope, abrupt host
 SIGKILL, different supported runtimes, and the full boundary/combination
-matrix remain unverified. These limits do not invalidate the observed
-camera and recording workflows on 27.2, but do limit broader acceptance.
-Spatial input and scene/AX inspection are not yet exposed by the library.
+matrix remain unverified. These limits do not invalidate the observed camera, recording, spatial drag,
+AX and scene workflows on 27.2, but do limit broader acceptance. Other typed
+input operations share the existing HID implementation and are exercised by
+wire/dispatch regression tests; this issue's new consumer path was not
+independently verified for every keyboard layout, hand, gesture and extreme
+combination. A separate real Fixture matrix is needed to establish these
+broader conditions. The actual consumer uses one bundled reference score;
+complex performer candidates and whole-concert quality remain consumer work.

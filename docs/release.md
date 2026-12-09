@@ -19,9 +19,11 @@ or Intel distribution channel; do not invent a certificate workflow.
 
 The source package also exports `RoamerAutomation` for test targets.
 After a release containing that product, consumers can pin the matching
-source tag and use its host executable; before publication use a matching
-local checkout for development acceptance. Do not claim the library is
-available in a release until its tag actually contains the product.
+source tag and use its host executable. Before publication, a consumer may
+resolve an immutable commit from a local Git repository and build its host
+from the same commit. The [consumer acceptance record](../Tests/AutomationProbe/README.md)
+includes the actual fixed-revision XCUITest workflow. Do not claim the library
+is available in a release until its tag actually contains the product.
 See [programmable automation](features/automation.md).
 
 ## CI
