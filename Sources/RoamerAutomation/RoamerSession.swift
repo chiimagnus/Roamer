@@ -122,7 +122,48 @@ public final class RoamerSession {
     public func captureScreenshot() throws -> Data {
         try exchange(.screenshot, check: Task.checkCancellation) { socket, reply, deadline in
             guard case .png = reply else { throw RoamerAutomationError.protocolViolation("Expected PNG") }
-            return try socket.receivePNG(deadline: deadline, check: Task.checkCancellation)
+            return try socket.receivePayload(deadline: deadline, check: Task.checkCancellation)
+        }
+    }
+
+    /// Deliver a native gesture or keyboard input. Verify the actual App result
+    /// through XCTest or observation, not the acknowledgement alone.
+    public func perform(_ input: RoamerInput) throws {
+        try complete(.input(input), timeoutSeconds: 180, check: Task.checkCancellation)
+    }
+
+    public func waitForAccessibility(timeoutSeconds: Double = 30) throws {
+        guard timeoutSeconds.isFinite, (0.1...300).contains(timeoutSeconds) else {
+            throw RoamerAutomationError.configuration("AX timeout must be 0.1...300 seconds")
+        }
+        try complete(.waitForAccessibility(timeoutSeconds: timeoutSeconds),
+                     timeoutSeconds: Int(ceil(timeoutSeconds)) + 30, check: Task.checkCancellation)
+    }
+
+    /// Native Accessibility Press on a current node of this bound App PID.
+    public func press(nodeID: String) throws {
+        try complete(.press(nodeID: nodeID), check: Task.checkCancellation)
+    }
+
+    /// Screenshot plus native AX, with separate capture times and explicit status.
+    public func observe() throws -> RoamerCapture {
+        try capture(.observe, timeoutSeconds: 90)
+    }
+
+    /// Native scene geometry. May briefly pause the target using an owned
+    /// debugger. Not permitted during an active recording.
+    public func captureScene() throws -> RoamerCapture {
+        try capture(.scene, timeoutSeconds: 180)
+    }
+
+    private func capture(_ request: SessionRequest, timeoutSeconds: Int) throws -> RoamerCapture {
+        try exchange(request, timeoutSeconds: timeoutSeconds, check: Task.checkCancellation) { socket, reply, deadline in
+            guard case let .captured(name) = reply else {
+                throw RoamerAutomationError.protocolViolation("Expected capture receipt")
+            }
+            let manifest = try socket.receivePayload(deadline: deadline, check: Task.checkCancellation)
+            let png = try socket.receivePayload(deadline: deadline, check: Task.checkCancellation)
+            return RoamerCapture(directoryName: name, manifestData: manifest, screenshotPNG: png)
         }
     }
 

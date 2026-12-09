@@ -7,7 +7,7 @@ import RoamerCore
 /// the library and Core never install signal handlers on behalf of a caller.
 enum AutomationHost {
     static func run(simulator: SimulatorService, bundleID: String, socketPath: String,
-                    recordingPath: String? = nil) throws {
+                    artifactPath: String? = nil) throws {
         guard socketPath.hasPrefix("/") else {
             throw RoamerAutomationError.configuration("Use an absolute socket path in a private directory")
         }
@@ -28,7 +28,7 @@ enum AutomationHost {
                 let peer = try listener.accept(deadline: .now() + 240, check: interruption.check)
                 try peer.verifySameUser()
                 try serve(peer: peer, simulator: simulator, device: device,
-                          bundleID: bundleID, directory: directory, recordingPath: recordingPath,
+                          bundleID: bundleID, directory: directory, artifactPath: artifactPath,
                           interruption: interruption)
             }
             // Never unlink a path for which bind did not succeed.
@@ -45,7 +45,7 @@ enum AutomationHost {
 
     private static func serve(
         peer: SessionSocket, simulator: SimulatorService, device: SimulatorDevice,
-        bundleID: String, directory: URL, recordingPath: String?, interruption: InputInterruption
+        bundleID: String, directory: URL, artifactPath: String?, interruption: InputInterruption
     ) throws {
         do {
             let request = try peer.receiveRequest(deadline: .now() + 30, check: interruption.check)
@@ -58,8 +58,12 @@ enum AutomationHost {
             }
 
             try simulator.withCameraSession(for: device, bundleID: bundleID) { session in
-                let recordingRoot = try recordingPath.map { try NewOutputDirectory.create(path: $0) }
+                let artifactRoot = try artifactPath.map { try NewOutputDirectory.create(path: $0) }
                 var activeRecording: AutomationRecording?
+                let inputInterruption = InputInterruption(externalCheck: {
+                    try interruption.check()
+                    try peer.checkPeerAwaitingReply()
+                })
                 func checkWaitingPeer() throws {
                     try interruption.check()
                     try peer.checkPeerAwaitingReply()
@@ -84,16 +88,58 @@ enum AutomationHost {
                             let png = try capture(session: session, directory: directory)
                             let deadline = DispatchTime.now() + 30
                             try peer.send(.png, deadline: deadline, check: interruption.check)
-                            try peer.sendPNG(png, deadline: deadline, check: interruption.check)
+                            try peer.sendPayload(png, deadline: deadline, check: interruption.check)
+                        case let .input(input):
+                            try session.verifyViewpoint()
+                            try SimulatorInputCommand.perform(input, simulator: simulator, device: device,
+                                                              interruption: inputInterruption, showNativeIndicator: false)
+                            try session.verifyViewpoint()
+                            try peer.send(.ok, deadline: .now() + 30, check: interruption.check)
+                        case let .waitForAccessibility(timeout):
+                            try session.verifyViewpoint()
+                            _ = try SimulatorAccessibility.wait(simulator: simulator, device: device,
+                                bundleID: bundleID, pid: session.pid, timeoutSeconds: timeout, check: checkWaitingPeer)
+                            try session.verifyViewpoint()
+                            try peer.send(.ok, deadline: .now() + 30, check: interruption.check)
+                        case let .press(nodeID):
+                            try session.verifyViewpoint()
+                            try SimulatorAccessibility.press(simulator: simulator, device: device, bundleID: bundleID,
+                                pid: session.pid, nodeID: nodeID, deadline: .now() + 45, check: checkWaitingPeer)
+                            try session.verifyViewpoint()
+                            try peer.send(.ok, deadline: .now() + 30, check: interruption.check)
+                        case .observe, .scene:
+                            guard let artifactRoot else {
+                                throw RoamerAutomationError.configuration("Start the host with an artifact output directory")
+                            }
+                            try session.verifyViewpoint()
+                            let name = UUID().uuidString
+                            let output = artifactRoot.appendingPathComponent(name)
+                            let manifest: String
+                            if case .scene = request {
+                                guard activeRecording == nil else {
+                                    throw RoamerAutomationError.configuration("Collect the recording before capturing a scene")
+                                }
+                                manifest = try SimulatorSceneSnapshot.capture(simulator: simulator, device: device,
+                                    bundleID: bundleID, pid: session.pid, outputPath: output.path, check: checkWaitingPeer)
+                            } else {
+                                manifest = try SimulatorObservation.capture(simulator: simulator, device: device,
+                                    bundleID: bundleID, pid: session.pid, outputPath: output.path, deadline: .now() + 45, check: checkWaitingPeer)
+                            }
+                            try session.verifyViewpoint()
+                            let deadline = DispatchTime.now() + 30
+                            try peer.send(.captured(directoryName: name), deadline: deadline, check: interruption.check)
+                            try peer.sendPayload(Data(contentsOf: URL(fileURLWithPath: manifest)), deadline: deadline, check: interruption.check)
+                            try peer.sendPayload(Data(contentsOf: output.appendingPathComponent("screenshot.png")),
+                                             deadline: deadline, check: interruption.check)
                         case let .startRecording(duration, options):
-                            guard let recordingRoot else {
-                                throw RoamerAutomationError.configuration("Start the host with a recording output directory")
+                            guard let artifactRoot else {
+                                throw RoamerAutomationError.configuration("Start the host with an artifact output directory")
                             }
                             guard activeRecording == nil else {
                                 throw RoamerAutomationError.protocolViolation("Collect the previous recording first")
                             }
                             try session.verifyViewpoint()
-                            let recording = try AutomationRecording(device: device, root: recordingRoot,
+                            let recording = try AutomationRecording(device: device, root: artifactRoot,
                                                                      durationSeconds: duration, options: options)
                             activeRecording = recording
                             try recording.waitUntilReady(check: checkWaitingPeer)

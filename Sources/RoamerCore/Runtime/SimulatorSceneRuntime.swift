@@ -9,7 +9,8 @@ enum SimulatorSceneRuntime {
         let captures: [String]
     }
 
-    static func capture(device: SimulatorDevice, bundleID: String, pid: Int32) throws -> [Data] {
+    static func capture(device: SimulatorDevice, bundleID: String, pid: Int32, check: () throws -> Void) throws -> [Data] {
+        try check()
         try requireUntracedRunningProcess(pid)
         let container = try device.runSimctl("get_app_container", [bundleID, "data"]).stdout.trimmingCharacters(in: .whitespacesAndNewlines)
         let appTemporary = URL(fileURLWithPath: container).appendingPathComponent("tmp").standardizedFileURL
@@ -20,7 +21,7 @@ enum SimulatorSceneRuntime {
             guard try SimulatorService().runningPID(bundleID, on: device) == pid else {
                 throw RoamerError.message("Scene capture target PID changed before attach")
             }
-            return try runDebugger(pid: pid, scratch: scratch, appTemporary: appTemporary)
+            return try runDebugger(pid: pid, scratch: scratch, appTemporary: appTemporary, check: check)
         }
         var failures: [String] = []
         if case let .failure(error) = result { failures.append(String(describing: error)) }
@@ -47,7 +48,7 @@ enum SimulatorSceneRuntime {
         }
     }
 
-    private static func runDebugger(pid: Int32, scratch: URL, appTemporary: URL) throws -> [Data] {
+    private static func runDebugger(pid: Int32, scratch: URL, appTemporary: URL, check: () throws -> Void) throws -> [Data] {
         let cancel = scratch.appendingPathComponent("cancel")
         let configuration: [String: Any] = [
             "pid": pid, "scratch": scratch.path, "appTemporary": appTemporary.path,
@@ -73,24 +74,22 @@ enum SimulatorSceneRuntime {
         process.standardInput = FileHandle.nullDevice
         let completed = DispatchSemaphore(value: 0)
         process.terminationHandler = { _ in completed.signal() }
-        let queue = DispatchQueue(label: "roamer.scene-interruption")
-        let signals = [SIGINT, SIGTERM]
-        let previous = signals.map { signal($0, SIG_IGN) }
-        let sources = signals.map { number -> any DispatchSourceSignal in
-            let source = DispatchSource.makeSignalSource(signal: number, queue: queue)
-            source.setEventHandler {
-                FileManager.default.createFile(atPath: cancel.path, contents: Data())
-            }
-            source.resume()
-            return source
-        }
-        defer {
-            for source in sources { source.cancel() }
-            queue.sync {}
-            for (number, handler) in zip(signals, previous) { signal(number, handler) }
-        }
+        try check()
         try process.run()
-        if completed.wait(timeout: .now() + 75) != .success {
+        let deadline = DispatchTime.now() + .seconds(75)
+        var interrupted: Error?
+        while completed.wait(timeout: min(deadline, .now() + .milliseconds(100))) != .success {
+            do {
+                try check()
+                guard DispatchTime.now() < deadline else {
+                    throw RoamerError.message("Native scene capture deadline exceeded")
+                }
+            } catch {
+                interrupted = error
+                break
+            }
+        }
+        if let interrupted {
             FileManager.default.createFile(atPath: cancel.path, contents: Data())
             if completed.wait(timeout: .now() + 20) != .success {
                 process.terminate()
@@ -98,7 +97,7 @@ enum SimulatorSceneRuntime {
                     kill(process.processIdentifier, SIGKILL)
                     completed.wait()
                 }
-                throw RoamerError.message("原生 debugger 未在截止时间内退出；捕获失败，必须检查目标 PID \(pid) 的暂停/调试状态")
+                throw RoamerError.message("\(interrupted); 原生 debugger 未在截止时间内退出；必须检查目标 PID \(pid) 的暂停/调试状态")
             }
         }
         let result = scratch.appendingPathComponent("result.json")
@@ -157,17 +156,20 @@ signal.signal(signal.SIGINT, lambda *_: interrupt())
 watcher = threading.Thread(target=watch, daemon=True)
 watcher.start()
 
-def evaluate(expression):
+def evaluate(expression, timeout_seconds=10):
     if canceled.is_set():
         raise RuntimeError('capture interrupted or timed out')
     options = lldb.SBExpressionOptions()
     options.SetLanguage(lldb.eLanguageTypeObjC_plus_plus)
-    options.SetTimeoutInMicroSeconds(10000000)
+    options.SetTimeoutInMicroSeconds(int(timeout_seconds * 1000000))
     options.SetUnwindOnError(True)
     options.SetTrapExceptions(True)
-    value = process.GetSelectedThread().GetFrameAtIndex(0).EvaluateExpression(expression, options)
+    thread = process.GetSelectedThread()
+    started = time.monotonic()
+    value = thread.GetFrameAtIndex(0).EvaluateExpression(expression, options)
     if value.GetError().Fail():
-        raise RuntimeError(expression[:100] + ': ' + str(value.GetError()))
+        elapsed = time.monotonic() - started
+        raise RuntimeError('%s: %.3fs (limit %ds), thread %s: %s' % (expression[:100], elapsed, timeout_seconds, thread.GetIndexID(), value.GetError()))
     return value
 
 try:
@@ -181,7 +183,10 @@ try:
     debugger.GetCommandInterpreter().HandleCommand('expression -l objc++ -- @import Foundation; @import ObjectiveC;', result)
     if not result.Succeeded():
         raise RuntimeError('native module import failed: ' + result.GetError())
-    address = evaluate(config['expression']).GetValueAsUnsigned()
+    # Serializing a real consumer's complete RealityKit scene can take much
+    # longer than the small Fixture. Keep the shared 60-second watchdog and
+    # reserve time for reading the result and detaching.
+    address = evaluate(config['expression'], timeout_seconds=30).GetValueAsUnsigned()
     if not address:
         raise RuntimeError('native capture returned no NSData')
     length = evaluate('(unsigned long)[(NSData *)%d length]' % address).GetValueAsUnsigned()
@@ -240,49 +245,49 @@ finally:
 
     private static let expression = #"""
 ({
-    NSString *failure = nil;
-    NSMutableArray *captures = [NSMutableArray array];
-    void *library = (void *)dlopen("/usr/lib/libViewDebuggerSupport.dylib", 2);
-    Class wrapper = NSClassFromString(@"libViewDebuggerSupport.SpatialSceneDebugRepresentationWrapper");
-    Class hubClass = NSClassFromString(@"DebugHierarchyTargetHub");
-    SEL shared = NSSelectorFromString(@"sharedHub");
-    SEL clear = NSSelectorFromString(@"clearAllRequestsAndData");
-    SEL group = NSSelectorFromString(@"fallback_debugHierarchyObjectsInGroupWithID:outOptions:");
-    SEL getter = NSSelectorFromString(@"fallback_debugHierarchyValueForPropertyWithName:onObject:outOptions:outError:");
-    Method sharedMethod = class_getClassMethod(hubClass, shared);
-    Method groupMethod = class_getClassMethod(wrapper, group);
-    Method getterMethod = class_getClassMethod(wrapper, getter);
-    if (!library || !sharedMethod || !groupMethod || !getterMethod ||
-        strcmp(method_getTypeEncoding(sharedMethod), "@16@0:8") ||
-        strcmp(method_getTypeEncoding(groupMethod), "@32@0:8@16^@24") ||
-        strcmp(method_getTypeEncoding(getterMethod), "@48@0:8@16@24^@32^@40")) {
-        failure = @"Missing verified Apple scene capture ABI";
+    NSString *roamerScene_failure = nil;
+    NSMutableArray *roamerScene_captures = [NSMutableArray array];
+    void *roamerScene_library = (void *)dlopen("/usr/lib/libViewDebuggerSupport.dylib", 2);
+    Class roamerScene_wrapper = NSClassFromString(@"libViewDebuggerSupport.SpatialSceneDebugRepresentationWrapper");
+    Class roamerScene_hubClass = NSClassFromString(@"DebugHierarchyTargetHub");
+    SEL roamerScene_shared = NSSelectorFromString(@"sharedHub");
+    SEL roamerScene_clear = NSSelectorFromString(@"clearAllRequestsAndData");
+    SEL roamerScene_group = NSSelectorFromString(@"fallback_debugHierarchyObjectsInGroupWithID:outOptions:");
+    SEL roamerScene_getter = NSSelectorFromString(@"fallback_debugHierarchyValueForPropertyWithName:onObject:outOptions:outError:");
+    Method roamerScene_sharedMethod = class_getClassMethod(roamerScene_hubClass, roamerScene_shared);
+    Method roamerScene_groupMethod = class_getClassMethod(roamerScene_wrapper, roamerScene_group);
+    Method roamerScene_getterMethod = class_getClassMethod(roamerScene_wrapper, roamerScene_getter);
+    if (!roamerScene_library || !roamerScene_sharedMethod || !roamerScene_groupMethod || !roamerScene_getterMethod ||
+        strcmp(method_getTypeEncoding(roamerScene_sharedMethod), "@16@0:8") ||
+        strcmp(method_getTypeEncoding(roamerScene_groupMethod), "@32@0:8@16^@24") ||
+        strcmp(method_getTypeEncoding(roamerScene_getterMethod), "@48@0:8@16@24^@32^@40")) {
+        roamerScene_failure = @"Missing verified Apple scene capture ABI";
     } else {
-        id hub = ((id (*)(id, SEL))method_getImplementation(sharedMethod))((id)hubClass, shared);
-        Method clearMethod = class_getInstanceMethod(object_getClass(hub), clear);
-        if (!hub || !clearMethod || strcmp(method_getTypeEncoding(clearMethod), "v16@0:8")) {
-            failure = @"Missing verified native cache reset ABI";
+        id roamerScene_hub = ((id (*)(id, SEL))method_getImplementation(roamerScene_sharedMethod))((id)roamerScene_hubClass, roamerScene_shared);
+        Method roamerScene_clearMethod = class_getInstanceMethod(object_getClass(roamerScene_hub), roamerScene_clear);
+        if (!roamerScene_hub || !roamerScene_clearMethod || strcmp(method_getTypeEncoding(roamerScene_clearMethod), "v16@0:8")) {
+            roamerScene_failure = @"Missing verified native cache reset ABI";
         } else {
-            ((void (*)(id, SEL))method_getImplementation(clearMethod))(hub, clear);
-            id options = nil;
-            id scenes = ((id (*)(id, SEL, id, id *))method_getImplementation(groupMethod))((id)wrapper, group, @"com.apple.visionOS.Scene", &options);
-            if (![(NSObject *)scenes isKindOfClass:[NSArray class]]) {
-                failure = @"Native scene group request failed (not an empty result)";
+            ((void (*)(id, SEL))method_getImplementation(roamerScene_clearMethod))(roamerScene_hub, roamerScene_clear);
+            id roamerScene_options = nil;
+            id roamerScene_scenes = ((id (*)(id, SEL, id, id *))method_getImplementation(roamerScene_groupMethod))((id)roamerScene_wrapper, roamerScene_group, @"com.apple.visionOS.Scene", &roamerScene_options);
+            if (![(NSObject *)roamerScene_scenes isKindOfClass:[NSArray class]]) {
+                roamerScene_failure = @"Native scene group request failed (not an empty result)";
             } else {
-                for (id scene in (NSArray *)scenes) {
-                    id outputOptions = nil;
-                    id error = nil;
-                    id data = ((id (*)(id, SEL, id, id, id *, id *))method_getImplementation(getterMethod))((id)wrapper, getter, @"sceneDebugRepresentation", scene, &outputOptions, &error);
-                    if (error || ![(NSObject *)data isKindOfClass:[NSData class]]) {
-                        failure = [NSString stringWithFormat:@"Native scene getter failed: %@", error];
+                for (id roamerScene_scene in (NSArray *)roamerScene_scenes) {
+                    id roamerScene_outputOptions = nil;
+                    id roamerScene_error = nil;
+                    id roamerScene_data = ((id (*)(id, SEL, id, id, id *, id *))method_getImplementation(roamerScene_getterMethod))((id)roamerScene_wrapper, roamerScene_getter, @"sceneDebugRepresentation", roamerScene_scene, &roamerScene_outputOptions, &roamerScene_error);
+                    if (roamerScene_error || ![(NSObject *)roamerScene_data isKindOfClass:[NSData class]]) {
+                        roamerScene_failure = [NSString stringWithFormat:@"Native scene getter failed: %@", roamerScene_error];
                         break;
                     }
-                    [captures addObject:data];
+                    [roamerScene_captures addObject:roamerScene_data];
                 }
             }
         }
     }
-    [NSPropertyListSerialization dataWithPropertyList:@{@"captures": captures, @"error": failure ?: @""} format:NSPropertyListBinaryFormat_v1_0 options:0 error:nil];
+    [NSPropertyListSerialization dataWithPropertyList:@{@"captures": roamerScene_captures, @"error": roamerScene_failure ?: @""} format:NSPropertyListBinaryFormat_v1_0 options:0 error:nil];
 })
 """#
 }

@@ -2,7 +2,8 @@
 
 `RoamerAutomation` is a SwiftPM library for a visionOS Simulator test target.
 It communicates with the matching macOS `roamer test-session` process.
-Camera, screenshot, and audiovisual recording operations use the existing RoamerCore backend.
+Camera, screenshot, spatial and keyboard input, Accessibility, scene capture,
+and audiovisual recording share the existing RoamerCore backend.
 
 ## Invariants
 
@@ -68,10 +69,38 @@ The serial, synchronous session is valid only inside its scope; do not use
 it concurrently or retain it after the scope ends. Explicit handoff restores
 the camera but does not release the lock until scope exit.
 
-## Recording from a test
+## Structured evidence and input
 
 Pass a new host-side artifact root as the optional third positional argument to
-`roamer test-session <bundle-id> <socket-path> [recording-directory]`.
+`roamer test-session <bundle-id> <socket-path> [artifact-directory]`.
+It is required for observation, scene capture and recording.
+
+```swift
+try session.waitForAccessibility(timeoutSeconds: 15)
+let capture = try session.observe()
+let observation = try capture.decodeManifest(RoamerObservation.self)
+// Check accessibility.status and select an actual current node before press.
+let scene = try session.captureScene()
+let geometry = try scene.decodeManifest(RoamerScene.self)
+// Attach capture.manifestData and capture.screenshotPNG to the test report.
+```
+
+Use `perform(_:) with RoamerInput` for spatial input and keyboard chords/text.
+`RoamerPixel` is measured in original screenshot pixels; never use an AX frame
+or a scene coordinate as a pixel. Durations are milliseconds, angles degrees.
+`press(nodeID:)` requires a current native AX node of the bound App PID.
+Verify each action through independent App state or XCTest assertions.
+Observe and scene return the existing canonical manifest bytes and PNG,
+not a second schema or a simulated scene; additional native geometry files
+remain under the receipt's host-side directory. A scene capture may pause
+the App temporarily, owns its debugger until verified detach, and cannot
+overlap a recording. AX failure status and non-atomic capture semantics
+remain explicit. See [Accessibility](accessibility.md) and
+[Scene capture](scene-capture.md).
+
+## Recording from a test
+
+Use the same artifact root for the original recording evidence.
 Use the same host and library revision. Do not enable XCUITest's automatic
 screen recording in the Roamer-specific scheme: on the tested Mac and Simulator,
 concurrent recording was associated with native encoder failure. Select
@@ -107,7 +136,10 @@ The host waits up to 240 seconds for one peer, 30 seconds for its binding
 request, and 120 seconds for each next request. The client bounds ordinary
 exchanges to 60 seconds; recording exchanges allow additional bounded time for
 readiness, collection, and cleanup. Control frames are bounded JSON and screenshot
-payloads are separately framed binary PNG data (up to 64 MiB).
+and structured evidence payloads are separately framed binary data (up to
+64 MiB each). Input, AX readiness and scene capture have their own bounded
+operation budgets. Peer disappearance cancels active input and owned scene
+capture; cleanup completes before the host reports failure where possible.
 The protocol is internal and version-checked.
 
 Normal completion, a throwing test body, disconnected peer, and cooperative
@@ -127,6 +159,21 @@ if an override remains, verify the device and ownership before explicit
 
 See [Testing](../testing.md) and the
 [consumer acceptance record](../../Tests/AutomationProbe/README.md).
-The current public surface is camera pose, screenshot, recording, and handoff.
-AX, scene inspection, and gestures are not yet exposed by the library.
-Use the existing CLI for capabilities outside the test scope.
+The public surface includes camera pose, screenshot, handoff, recording,
+Accessibility observation/readiness/press, scene capture and typed gestures
+and keyboard input. Device management and capabilities without a current
+test consumer remain in the CLI.
+
+## Version and license
+
+For a source-control dependency, select a release tag that actually contains
+`RoamerAutomation` or an immutable accessible Git revision, and build the
+host from that exact source. The consumer launcher supports verification
+against a fixed local Git revision before publication. Do not link an
+installed host from a different source revision.
+
+Roamer remains AGPL-3.0 licensed ([LICENSE](../../LICENSE)). Linking the
+library into a test target does not change its license. External consumers
+must consider the applicable AGPL obligations when modifying, conveying,
+or offering covered software over a network; test-only use does not itself
+create a licensing exception. No additional linking exception is granted.

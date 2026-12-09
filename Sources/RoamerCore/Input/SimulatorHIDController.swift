@@ -15,7 +15,8 @@ package final class SimulatorHIDController {
     package init(
         device: SimulatorDevice,
         headPose: HeadPose = .identity,
-        interruption: InputInterruption = InputInterruption()
+        interruption: InputInterruption = InputInterruption(),
+        showNativeIndicator: Bool = true
     ) throws {
         self.interruption = interruption
         let runtime = try PrivateRuntime()
@@ -24,6 +25,7 @@ package final class SimulatorHIDController {
         messages = IndigoMessages(runtime: runtime)
         self.headPose = headPose
         showIndicator = {
+            guard showNativeIndicator else { return }
             _ = SimulatorControlIndicator(remote: try runtime.makeVirtualHeadsetRemoteService(device: nativeDevice))
         }
     }

@@ -254,8 +254,9 @@ final class RoamerHostIntegrationTests: XCTestCase {
             guard let current = oracleSession() else { return false }
             return current != previousSession
         }) else { throw RoamerAutomationError.transport("Fixture did not publish a new interaction session") }
-        _ = try ProcessRunner.run(binary.path, ["--device", device.udid, "wait", bundleID, "15"],
-                                  deadline: .now() + 20)
+        // Camera recovery does not require the system Accessibility service.
+        // A new Fixture-owned oracle session is its actual readiness condition.
+        // Native AX readiness and actions are tested in the external XCUITest.
         let beforeState = try Data(contentsOf: oracle)
         try beforeState.write(to: output.appendingPathComponent("oracle-before.json"))
 
@@ -287,6 +288,18 @@ final class RoamerHostIntegrationTests: XCTestCase {
         let afterState = try Data(contentsOf: oracle)
         XCTAssertEqual(beforeState, afterState, "Camera operations must not mutate the App interaction state")
         try afterState.write(to: output.appendingPathComponent("oracle-after.json"))
+
+        try withHost(name: "invalid-input", device: device, output: output, succeeds: false) { path, _ in
+            XCTAssertThrowsError(try withSession(path, device: device) { session in
+                try session.setHeadPose(pose)
+                try session.perform(.drag(from: .init(x: -1, y: 0), to: .init(x: 10, y: 10),
+                                          durationMilliseconds: 300))
+            }) { error in
+                XCTAssertTrue(error is RoamerAutomationError, String(describing: error))
+            }
+        }
+        try assertRestored(service, device)
+        XCTAssertEqual(try Data(contentsOf: oracle), beforeState, "Invalid input must not mutate the Fixture")
 
         try withHost(name: "body-error", device: device, output: output, succeeds: true) { path, _ in
             XCTAssertThrowsError(try withSession(path, device: device) { session in

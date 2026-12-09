@@ -2,16 +2,21 @@ import Darwin
 import Foundation
 
 package enum SessionWire {
-    package static let version = 2
+    package static let version = 3
     package static let recordingWaitLimitSeconds = 3600
     static let maxControlFrame = 64 * 1024
-    static let maxPNGFrame = 64 * 1024 * 1024
+    static let maxPayloadFrame = 64 * 1024 * 1024
 }
 
 package enum SessionRequest: Codable {
     case bind(version: Int, device: UUID, dataPath: String, bundleID: String)
     case pose(RoamerPose)
     case screenshot
+    case input(RoamerInput)
+    case observe
+    case scene
+    case waitForAccessibility(timeoutSeconds: Double)
+    case press(nodeID: String)
     case startRecording(durationSeconds: Double, options: RoamerRecordingOptions)
     case endRecording(early: Bool, timeoutSeconds: Int)
     case handoff
@@ -22,13 +27,14 @@ package enum SessionReply: Codable {
     case bound(RoamerSessionIdentity)
     case ok
     case png
+    case captured(directoryName: String)
     case recorded(RoamerRecordingReceipt)
     case failure(String)
 }
 
 /// One local connection, no signal handlers or external process creation.
-/// Control frames are bounded JSON; the PNG is a separate binary frame.
-package final class SessionSocket {
+/// Control frames are bounded JSON; large evidence is separately framed binary data.
+package final class SessionSocket: Sendable {
     private let fd: Int32
 
     private init(_ fd: Int32) { self.fd = fd }
@@ -129,12 +135,12 @@ package final class SessionSocket {
         try JSONDecoder().decode(SessionReply.self, from: receiveFrame(limit: SessionWire.maxControlFrame, deadline: deadline, check: check))
     }
 
-    package func sendPNG(_ data: Data, deadline: DispatchTime, check: () throws -> Void) throws {
-        try sendFrame(data, limit: SessionWire.maxPNGFrame, deadline: deadline, check: check)
+    package func sendPayload(_ data: Data, deadline: DispatchTime, check: () throws -> Void) throws {
+        try sendFrame(data, limit: SessionWire.maxPayloadFrame, deadline: deadline, check: check)
     }
 
-    package func receivePNG(deadline: DispatchTime, check: () throws -> Void) throws -> Data {
-        try receiveFrame(limit: SessionWire.maxPNGFrame, deadline: deadline, check: check)
+    package func receivePayload(deadline: DispatchTime, check: () throws -> Void) throws -> Data {
+        try receiveFrame(limit: SessionWire.maxPayloadFrame, deadline: deadline, check: check)
     }
 
     private func sendFrame(_ body: Data, limit: Int, deadline: DispatchTime, check: () throws -> Void) throws {

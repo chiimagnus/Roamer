@@ -35,7 +35,11 @@ old results.
 ## Wait and Press
 
 - `wait` waits for readable AX on the **current running instance**.
-  It does not launch the App.
+  It does not launch the App or enable the Simulator's Accessibility service.
+  The actual system service must be active. A real XCUITest session activates
+  automation accessibility; after it exits, native AX may become unreadable.
+  Report native errors and bounded timeouts rather than an empty tree or
+  changing system accessibility preferences on the user's behalf.
 - One absolute timeout covers device lookup, process lookup, and AX reply.
   Default: 30 seconds; explicit range: 0.1–300 seconds.
 - A PID change during the wait is an instance change, not a successful wait.

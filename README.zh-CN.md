@@ -57,6 +57,12 @@ swift build -c release
 AI 辅助 visionOS 调试与验收可将轻量的 [Roamer Skill](skills/roamer/)
 安装到 Agent 的 Skills 目录。它直接从已安装的 CLI 发现能力，不另行维护命令手册。
 
+## XCUITest 集成
+
+源码包提供仅用于测试目标的 `RoamerAutomation`，可以在同一个原生 visionOS Simulator
+测试方法中直接调用类型化相机、截图、录制、AX、场景及输入能力。正式 App 不依赖此库，
+宿主与测试端须使用相同源码版本。详见 [可编程自动化](docs/features/automation.md)。
+
 ## 选择 Simulator
 
 ```bash

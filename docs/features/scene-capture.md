@@ -25,7 +25,11 @@ screenshot, and geometry debug views.
 1. Bind to the current PID and confirm that it is neither traced nor stopped.
 2. Create a new output directory.
 3. Establish an owned LLDB attachment.
-4. Invoke the verified native Apple view-debugger capture ABI.
+4. Invoke the verified native Apple view-debugger capture ABI. Use uniquely
+   scoped expression identifiers to avoid collisions with target symbols.
+   The complete native scene expression has a 30-second budget within the
+   60-second debugger watchdog; larger consumer scenes may take longer than
+   the small Fixture. Report actual execution time on expression failure.
 5. Retrieve the actual native capture.
 6. Detach and confirm the target resumes in an untraced running state.
 7. Clean only temporary `.reality` assets proven to belong to this capture.

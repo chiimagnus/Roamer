@@ -79,7 +79,7 @@ final class RoamerAutomationTests: XCTestCase {
                 return XCTFail("Expected screenshot")
             }
             try peer.send(.png, deadline: .now() + 5, check: {})
-            try peer.sendPNG(png, deadline: .now() + 5, check: {})
+            try peer.sendPayload(png, deadline: .now() + 5, check: {})
             guard case .handoff = try peer.receiveRequest(deadline: .now() + 5, check: {}) else {
                 return XCTFail("Expected handoff")
             }
@@ -98,6 +98,94 @@ final class RoamerAutomationTests: XCTestCase {
                 try session.handoff()
             }
             XCTAssertThrowsError(try XCTUnwrap(escaped).captureScreenshot())
+        })
+    }
+
+    func testTypedInputObservationAndSceneSequence() throws {
+        let point = RoamerPixel(x: 10, y: 20)
+        let destination = RoamerPixel(x: 30, y: 40)
+        let inputs: [RoamerInput] = [
+            .gaze(point), .click(point), .doubleClick(point, hand: .left),
+            .longPress(point, durationMilliseconds: 800),
+            .drag(from: point, to: destination, durationMilliseconds: 700, hand: .left),
+            .magnify(at: point, scale: 1.5, durationMilliseconds: 500),
+            .rotate(at: point, degrees: -45, durationMilliseconds: 500),
+            .key("shift+a"), .typeText("Hello 123")
+        ]
+        let directory = UUID().uuidString
+        let png = Data(repeating: 0xA5, count: 1024)
+        let observation = Data("""
+            {"deviceUDID":"\(Self.device.uuidString)","bundleID":"\(Self.bundle)","pid":123,
+             "capturesAreAtomic":false,"accessibility":{"status":"available","coordinateSpace":"native",
+             "nodes":[{"id":"123:42","label":{"errorCode":0,"value":"Play"},"value":{"errorCode":-1},
+             "role":{"errorCode":0,"value":1},"traits":{"errorCode":0,"value":0},
+             "nativeFrame":{"errorCode":0,"value":{"x":1,"y":2,"width":3,"height":4}},
+             "children":{"errorCode":0,"value":[]},"supportedActions":{"errorCode":0,"value":[]}}]}}
+            """.utf8)
+        let scene = Data("""
+            {"deviceUDID":"\(Self.device.uuidString)","bundleID":"\(Self.bundle)","pid":123,
+             "debuggerDetached":true,"capturesAreAtomic":false,"scenes":[]}
+            """.utf8)
+        try withHost({ peer in
+            try Self.bind(peer)
+            for input in inputs {
+                guard case let .input(actual) = try peer.receiveRequest(deadline: .now() + 5, check: {}) else {
+                    return XCTFail("Expected typed input")
+                }
+                XCTAssertEqual(actual, input)
+                try peer.send(.ok, deadline: .now() + 5, check: {})
+            }
+            guard case let .waitForAccessibility(timeout) = try peer.receiveRequest(deadline: .now() + 5, check: {}) else {
+                return XCTFail("Expected AX readiness")
+            }
+            XCTAssertEqual(timeout, 15)
+            try peer.send(.ok, deadline: .now() + 5, check: {})
+            guard case .observe = try peer.receiveRequest(deadline: .now() + 5, check: {}) else {
+                return XCTFail("Expected observation")
+            }
+            try peer.send(.captured(directoryName: directory), deadline: .now() + 5, check: {})
+            try peer.sendPayload(observation, deadline: .now() + 5, check: {})
+            try peer.sendPayload(png, deadline: .now() + 5, check: {})
+            guard case let .press(id) = try peer.receiveRequest(deadline: .now() + 5, check: {}) else {
+                return XCTFail("Expected native press")
+            }
+            XCTAssertEqual(id, "123:42")
+            try peer.send(.ok, deadline: .now() + 5, check: {})
+            guard case .scene = try peer.receiveRequest(deadline: .now() + 5, check: {}) else {
+                return XCTFail("Expected scene")
+            }
+            try peer.send(.captured(directoryName: directory), deadline: .now() + 5, check: {})
+            try peer.sendPayload(scene, deadline: .now() + 5, check: {})
+            try peer.sendPayload(png, deadline: .now() + 5, check: {})
+            guard case .finish = try peer.receiveRequest(deadline: .now() + 5, check: {}) else {
+                return XCTFail("Expected session finish")
+            }
+            try peer.send(.ok, deadline: .now() + 5, check: {})
+        }, client: { path in
+            try session(path) { session in
+                for input in inputs { try session.perform(input) }
+                for timeout in [Double.nan, .infinity, -1, 0, 301] {
+                    XCTAssertThrowsError(try session.waitForAccessibility(timeoutSeconds: timeout))
+                }
+                try session.waitForAccessibility(timeoutSeconds: 15)
+                let capture = try session.observe()
+                XCTAssertEqual(capture.directoryName, directory)
+                XCTAssertEqual(capture.manifestData, observation)
+                XCTAssertEqual(capture.screenshotPNG, png)
+                let ax = try capture.decodeManifest(RoamerObservation.self)
+                XCTAssertEqual(ax.pid, session.identity.pid)
+                XCTAssertEqual(ax.accessibility.status, .available)
+                XCTAssertFalse(ax.capturesAreAtomic)
+                let node = try XCTUnwrap(ax.accessibility.nodes?.first)
+                XCTAssertEqual(node.label.value, "Play")
+                XCTAssertEqual(node.value.errorCode, -1)
+                XCTAssertNil(node.value.value)
+                try session.press(nodeID: node.id)
+                let geometry = try session.captureScene()
+                XCTAssertEqual(geometry.manifestData, scene)
+                XCTAssertEqual(geometry.screenshotPNG, png)
+                XCTAssertTrue(try geometry.decodeManifest(RoamerScene.self).debuggerDetached)
+            }
         })
     }
 
@@ -121,7 +209,7 @@ final class RoamerAutomationTests: XCTestCase {
                     return XCTFail("Expected interleaved screenshot")
                 }
                 try peer.send(.png, deadline: .now() + 5, check: {})
-                try peer.sendPNG(png, deadline: .now() + 5, check: {})
+                try peer.sendPayload(png, deadline: .now() + 5, check: {})
                 guard case let .endRecording(requestEarly, timeout) = try peer.receiveRequest(deadline: .now() + 5, check: {}) else {
                     return XCTFail("Expected recording completion")
                 }
@@ -243,7 +331,7 @@ final class RoamerAutomationTests: XCTestCase {
             }
             let client = try SessionSocket.connect(path: path, deadline: .now() + 1, check: {})
             let peer = try listener.accept(deadline: .now() + 1, check: {})
-            XCTAssertThrowsError(try client.sendPNG(Data(), deadline: .now() + 1, check: {}))
+            XCTAssertThrowsError(try client.sendPayload(Data(), deadline: .now() + 1, check: {}))
             XCTAssertThrowsError(try peer.receiveReply(deadline: .now() + .milliseconds(20), check: {}))
         }
     }

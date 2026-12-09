@@ -114,12 +114,26 @@ package enum SimulatorObservation {
     ) throws -> String {
         let device = try simulator.bootedAVP()
         let pid = try simulator.runningPID(bundleID, on: device)
+        return try capture(simulator: simulator, device: device, bundleID: bundleID, pid: pid,
+                           outputPath: outputPath, debugVisualization: debugVisualization)
+    }
+
+    package static func capture(
+        simulator: SimulatorService, device: SimulatorDevice, bundleID: String,
+        pid: Int32, outputPath: String, debugVisualization: Bool = false,
+        deadline: DispatchTime? = nil, check: () throws -> Void = {}
+    ) throws -> String {
+        try check()
+        guard try simulator.runningPID(bundleID, on: device, deadline: deadline) == pid else {
+            throw RoamerError.message("Observation target PID changed before capture")
+        }
         let directory = try NewOutputDirectory.create(path: outputPath)
         let imageURL = directory.appendingPathComponent("screenshot.png")
 
         func captureScreenshot() throws -> (startedAt: Date, finishedAt: Date, width: Int, height: Int) {
+            try check()
             let startedAt = Date()
-            try simulator.screenshot(imageURL.path, from: device)
+            try simulator.screenshot(imageURL.path, from: device, deadline: deadline)
             let finishedAt = Date()
             let dimensions = try imageDimensions(imageURL)
             return (startedAt, finishedAt, dimensions.width, dimensions.height)
@@ -152,11 +166,12 @@ package enum SimulatorObservation {
         let axStart = Date()
         let accessibility: AccessibilityObservation
         do {
-            let nodes = try SimulatorObservationRuntime.readAccessibility(device: device, pid: pid)
+            let nodes = try SimulatorObservationRuntime.readAccessibility(device: device, pid: pid, deadline: deadline, check: check)
             accessibility = AccessibilityObservation(
                 startedAt: axStart, finishedAt: Date(), status: .available, error: nil, nodes: nodes
             )
         } catch {
+            try check()
             let unavailable: Bool
             if case NativeAccessibilityError.unavailable = error { unavailable = true }
             else { unavailable = false }
@@ -166,7 +181,8 @@ package enum SimulatorObservation {
                 error: String(describing: error), nodes: nil
             )
         }
-        guard try simulator.runningPID(bundleID, on: device) == pid else {
+        try check()
+        guard try simulator.runningPID(bundleID, on: device, deadline: deadline) == pid else {
             throw RoamerError.message("观察期间目标运行实例改变；未发布 observation.json")
         }
         let manifest = ObservationManifest(

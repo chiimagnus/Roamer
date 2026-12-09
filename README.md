@@ -63,6 +63,14 @@ For AI-assisted visionOS testing, install the lightweight
 It discovers capabilities from the installed CLI rather than carrying a
 separate command manual.
 
+## XCUITest integration
+
+The source package exports `RoamerAutomation` for test targets, allowing typed
+camera, screenshot, recording, Accessibility, scene and input operations in a
+single native visionOS Simulator test method. Keep the production App free of
+this dependency and use a matching host from the same source revision.
+See [programmable automation](docs/features/automation.md).
+
 ## Select a Simulator
 
 ```bash

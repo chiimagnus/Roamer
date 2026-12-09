@@ -1,4 +1,5 @@
 import Foundation
+import RoamerAutomation
 import RoamerCore
 
 struct CLI {
@@ -97,7 +98,7 @@ struct CLI {
                 throw RoamerError.message("test-session requires an explicit --device")
             }
             try AutomationHost.run(simulator: simulator, bundleID: rest[0], socketPath: rest[1],
-                                   recordingPath: rest.count == 3 ? rest[2] : nil)
+                                   artifactPath: rest.count == 3 ? rest[2] : nil)
 
         case .screenshot:
             guard rest.count <= 1 else {
@@ -228,36 +229,19 @@ struct CLI {
 
         case .key:
             try requireCount(rest, 1, usage: command.usage)
-            let chord = try KeyboardChord(rest[0])
-            let device = try simulator.bootedAVP()
-            try withInterruptibleInput(for: device) { interruption in
-                try SimulatorHIDController(device: device, interruption: interruption).keyChord(chord.usageCodes)
-            }
+            try perform(.key(rest[0]))
             print("simulator key: ok")
 
         case .type:
             try requireCount(rest, 1, usage: command.usage)
-            let plan = try KeyboardTextPlan(rest[0])
-            let device = try simulator.bootedAVP()
-            try withInterruptibleInput(for: device) { interruption in
-                let inputMode = try simulator.keyboardInputMode(for: device)
-                guard inputMode.supportsVerifiedTextTyping else {
-                    throw RoamerError.message(
-                        "roamer type supports only the verified visionOS English (US) input mode; current mode: \(inputMode.identifier). Explicitly select English (US) inside the Simulator; key control+space may switch to another configured mode. Roamer does not switch modes automatically."
-                    )
-                }
-                try SimulatorHIDController(device: device, interruption: interruption).typeText(plan)
-            }
+            try perform(.typeText(rest[0]))
             print("simulator type: ok")
 
         case .gaze:
             try requireCount(rest, 2, usage: command.usage)
             let x = try parseDouble(rest[0], name: "x")
             let y = try parseDouble(rest[1], name: "y")
-            let device = try simulator.bootedAVP()
-            try withSpatialInput(for: device) { input, geometry in
-                try input.gaze(x: x, y: y, geometry: geometry)
-            }
+            try perform(.gaze(.init(x: x, y: y)))
             print("simulator gaze: ok")
 
         case .click:
@@ -269,10 +253,7 @@ struct CLI {
             )
             let x = try parseDouble(parsed.arguments[0], name: "x")
             let y = try parseDouble(parsed.arguments[1], name: "y")
-            let device = try simulator.bootedAVP()
-            try withSpatialInput(for: device) { input, geometry in
-                try input.click(x: x, y: y, hand: parsed.hand, geometry: geometry)
-            }
+            try perform(.click(.init(x: x, y: y), hand: parsed.hand))
             print("simulator click: ok")
 
         case .longPress:
@@ -287,16 +268,7 @@ struct CLI {
             let duration = try parsed.arguments.count == 3
                 ? parseDouble(parsed.arguments[2], name: "duration-ms")
                 : CLICommand.defaultLongPressMilliseconds
-            let device = try simulator.bootedAVP()
-            try withSpatialInput(for: device) { input, geometry in
-                try input.longPress(
-                    x: x,
-                    y: y,
-                    durationMilliseconds: duration,
-                    hand: parsed.hand,
-                    geometry: geometry
-                )
-            }
+            try perform(.longPress(.init(x: x, y: y), durationMilliseconds: duration, hand: parsed.hand))
             print("simulator long-press: ok")
 
         case .doubleClick:
@@ -308,10 +280,7 @@ struct CLI {
             )
             let x = try parseDouble(parsed.arguments[0], name: "x")
             let y = try parseDouble(parsed.arguments[1], name: "y")
-            let device = try simulator.bootedAVP()
-            try withSpatialInput(for: device) { input, geometry in
-                try input.doubleClick(x: x, y: y, hand: parsed.hand, geometry: geometry)
-            }
+            try perform(.doubleClick(.init(x: x, y: y), hand: parsed.hand))
             print("simulator double-click: ok")
 
         case .magnify:
@@ -326,16 +295,7 @@ struct CLI {
             let duration = try rest.count == 4
                 ? parseDouble(rest[3], name: "duration-ms")
                 : CLICommand.defaultGestureMilliseconds
-            let device = try simulator.bootedAVP()
-            try withSpatialInput(for: device) { input, geometry in
-                try input.magnify(
-                    x: x,
-                    y: y,
-                    scale: scale,
-                    durationMilliseconds: duration,
-                    geometry: geometry
-                )
-            }
+            try perform(.magnify(at: .init(x: x, y: y), scale: scale, durationMilliseconds: duration))
             print("simulator magnify: ok")
 
         case .rotate:
@@ -350,16 +310,7 @@ struct CLI {
             let duration = try rest.count == 4
                 ? parseDouble(rest[3], name: "duration-ms")
                 : CLICommand.defaultGestureMilliseconds
-            let device = try simulator.bootedAVP()
-            try withSpatialInput(for: device) { input, geometry in
-                try input.rotate(
-                    x: x,
-                    y: y,
-                    degrees: degrees,
-                    durationMilliseconds: duration,
-                    geometry: geometry
-                )
-            }
+            try perform(.rotate(at: .init(x: x, y: y), degrees: degrees, durationMilliseconds: duration))
             print("simulator rotate: ok")
 
         case .drag:
@@ -376,18 +327,8 @@ struct CLI {
             let duration = try parsed.arguments.count == 5
                 ? parseDouble(parsed.arguments[4], name: "duration-ms")
                 : CLICommand.defaultGestureMilliseconds
-            let device = try simulator.bootedAVP()
-            try withSpatialInput(for: device) { input, geometry in
-                try input.drag(
-                    fromX: fromX,
-                    fromY: fromY,
-                    toX: toX,
-                    toY: toY,
-                    durationMilliseconds: duration,
-                    hand: parsed.hand,
-                    geometry: geometry
-                )
-            }
+            try perform(.drag(from: .init(x: fromX, y: fromY), to: .init(x: toX, y: toY),
+                              durationMilliseconds: duration, hand: parsed.hand))
             print("simulator drag: ok")
         }
     }
@@ -404,25 +345,18 @@ struct CLI {
         }
     }
 
-    private func withSpatialInput(
-        for device: SimulatorDevice,
-        _ operation: (SimulatorHIDController, DisplayGeometry) throws -> Void
-    ) throws {
+    private func perform(_ input: RoamerInput) throws {
+        let device = try simulator.bootedAVP()
         try withInterruptibleInput(for: device) { interruption in
-            let geometry = try simulator.displayGeometry(for: device)
-            let headPose = try simulator.headPose(for: device)
-            let input = try SimulatorHIDController(
-                device: device, headPose: headPose, interruption: interruption
-            )
-            try operation(input, geometry)
+            try SimulatorInputCommand.perform(input, simulator: simulator, device: device, interruption: interruption)
         }
     }
 
     private func parseHandOption(
         _ arguments: [String]
-    ) throws -> (arguments: [String], hand: HandSide) {
+    ) throws -> (arguments: [String], hand: RoamerHand) {
         var positional: [String] = []
-        var hand = HandSide.right
+        var hand = RoamerHand.right
         var hasHandOption = false
         var index = 0
 
@@ -447,7 +381,7 @@ struct CLI {
         return (positional, hand)
     }
 
-    private func parseHand(_ value: String) throws -> HandSide {
+    private func parseHand(_ value: String) throws -> RoamerHand {
         switch value {
         case "left": .left
         case "right": .right
