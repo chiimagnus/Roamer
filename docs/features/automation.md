@@ -33,8 +33,10 @@ receives `ROAMER_SESSION_SOCKET`. The runner obtains its actual device identity
 from the Simulator environment.
 
 For the complete launch, readiness, timeout and exit-status orchestration,
-see the executable [consumer verification script](../../Tests/AutomationProbe/verify.sh).
-Discover the exact host arguments from `roamer test-session --help`.
+see the actual HappyPianist integration described in the
+[consumer acceptance record](../../Tests/AutomationProbe/README.md).
+The consumer owns its launcher and test code. Discover the exact host
+arguments from `roamer test-session --help`.
 
 Inside a test, after launching the App:
 

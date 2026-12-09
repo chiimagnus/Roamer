@@ -6,22 +6,22 @@ See [programmable automation](../../docs/features/automation.md) for the contrac
 
 ## Reproduce
 
-Use a **dedicated, already booted visionOS 27.2 test Simulator** and a local
-HappyPianist checkout containing commit
-`35815560ef2db97b65f751aa6b7a0e92d601fc65`. Do not use a device with another
-active controller or outstanding pose override.
+Use a **dedicated, already booted visionOS 27.2 test Simulator** and the
+sibling HappyPianist checkout containing commit
+`aa83cd39ec156bbc71bb2dd6d17a5d19ce08fbea` or a later compatible revision.
+Do not use a device with another active controller or outstanding pose override.
 
 ```sh
-bash Tests/AutomationProbe/verify.sh /path/to/HappyPianist <test-device-UDID>
+cd ../HappyPianist
+bash scripts/test-roamer.sh <test-device-UDID>
 ```
 
-The script archives the pinned commit into a new ignored acceptance directory,
-creates an empty private-score resource directory, and adds a local SwiftPM
-package reference and the actual test method to the UI test target only.
-The original consumer checkout is not modified. The test runner receives
-`ROAMER_SESSION_SOCKET` via `TEST_RUNNER_ROAMER_SESSION_SOCKET`. Original PNG
-bytes become XCTest attachments. Inspect all six exported images; a successful
-request or changed pixels alone is not a visual acceptance criterion.
+The actual consumer now owns the test code, viewpoints, test-only package
+dependency and launcher. It builds the matching Roamer host and uses the
+same local SwiftPM product in its separate test project. The historical
+snapshot patch and launcher remain reproducible from Roamer commit `8cc42ef`;
+they are no longer maintained as a second copy of the consumer tests.
+Inspect all six original PNG attachments and the independent App assertions.
 
 ## Historical feasibility result (2026-12-09, `15b9736`)
 
@@ -61,6 +61,21 @@ request or changed pixels alone is not a visual acceptance criterion.
   This directory includes the xcresult, original attachments and both exit
   statuses; it is ignored by Git.
 
+## Actual consumer integration (2026-12-09)
+
+- HappyPianist commit `aa83cd39` uses the real App target and existing XCTest
+  helpers in its separate `HappyPianistRoamerTests` project. Roamer source
+  revision `8cc42ef` was clean for the host and client build.
+- `RecitalUITests/testRecitalViewpoints()` passed in 69.591 seconds on
+  visionOS 27.2; 1 passed, 0 failed or skipped. Host, xcodebuild and attachment
+  export exited 0. The six actual screenshots were visually checked,
+  including the restored native view. Scale, initial playback position,
+  score title, play/pause, progress and return to the library were asserted.
+- The ordinary HappyPianist UI test project also built successfully without
+  resolving or linking Roamer. Its shared package lock is not duplicated.
+- Local evidence: `../HappyPianist/.build/TestResults/roamer.AO8MIRbC/`.
+  Both revisions are local, not published releases.
+
 ## Real host lifecycle tests
 
 On a dedicated booted Simulator, install the independently built Fixture and
@@ -95,10 +110,10 @@ build and CLI root help, version, and test-session help passed.
 
 ## Limits
 
-The test viewpoints are calibrated to the pinned HappyPianist stage, not
-universal presets. The isolated consumer's static preview does not prove
-completed performer motion or recording. This is not a migration of the live
-HappyPianist repository or a released package. Actual rendered-frame readiness
+The test viewpoints are calibrated to the HappyPianist stage, not
+universal presets. Its static preview does not prove completed performer
+motion or recording. The actual consumer integration is local; a published
+fixed-version dependency is still pending. Actual rendered-frame readiness
 is not guaranteed by the pose acknowledgement. Boot replacement is covered
 by state-store and identity tests, not by a real reboot during a session;
 that requires separate permission to interrupt a dedicated device. The
