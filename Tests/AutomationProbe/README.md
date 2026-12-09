@@ -236,6 +236,17 @@ The local archive contains only the executable and original LICENSE. Evidence:
 this is a local development build, not a published release of the new API.
 Remote tag, main CI, release and Homebrew publication require separate approval.
 
+### Managed test runner (v0.4.0)
+
+`roamer test` replaces consumer-owned host startup, socket setup, and shutdown.
+On the dedicated visionOS 27.2 Simulator, one managed run completed the
+spatial and viewpoint tests (88.600 s and 63.982 s; two scopes and exit 0).
+The migrated HappyPianist launcher also completed its four-view recording
+test (176.476 s; exit 0); all four 12-second recordings matched native PCM
+and the common reference window. Local evidence:
+`HappyPianist/.build/TestResults/roamer-managed.xToE36wK/` and
+`HappyPianist/.build/TestResults/roamer.gA9HFvoc/` (sibling checkout).
+
 ## Limits
 
 The test viewpoints are calibrated to the HappyPianist stage, not

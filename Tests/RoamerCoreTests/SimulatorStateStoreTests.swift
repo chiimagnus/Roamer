@@ -104,4 +104,17 @@ final class SimulatorStateStoreTests: XCTestCase {
         })
         XCTAssertEqual(try other.withInputLock(udid: udid) { 2 }, 2)
     }
+
+    func testTestRunLockExcludesSameDeviceAndReleasesAfterFailure() throws {
+        let store = SimulatorStateStore(rootURL: directory)
+        let other = SimulatorStateStore(rootURL: directory)
+        XCTAssertThrowsError(try store.withTestRunLock(udid: udid) {
+            XCTAssertThrowsError(try other.withTestRunLock(udid: udid) { XCTFail("Conflicting test run acquired lock") })
+            XCTAssertEqual(try other.withTestRunLock(udid: "OTHER-UDID") { 1 }, 1)
+            XCTAssertEqual(try store.withInputLock(udid: udid) { 2 }, 2)
+            throw RoamerError.message("Expected failure")
+        })
+        XCTAssertEqual(try other.withTestRunLock(udid: udid) { 3 }, 3)
+    }
+
 }

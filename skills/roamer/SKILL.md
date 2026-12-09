@@ -10,13 +10,13 @@ Choose the path according to the task:
 - Interactive development, one-off inspection and debugging: use the selected
   `roamer` executable's advertised `--help`. Do not probe unadvertised options.
   See [installation](https://github.com/chiimagnus/Roamer#install) if needed.
-- Repeatable native UI tests: use `RoamerAutomation` from the same source
-  revision as the finite `test-session` host. Read the matching revision's
-  `docs/features/automation.md` and public Swift declarations before integrating.
-  Link only the UI test target; do not add test controls to the production App.
-  Confirm the product actually exists in the selected package; older releases
-  may provide only the CLI. Keep one host per test scope and check both host
-  and XCTest results. Do not issue separate CLI input while the scope owns it.
+- Repeatable native UI tests: link `RoamerAutomation` only to the UI test
+  target and use the matching CLI's `test` command to manage the host and
+  Xcode run. Read the selected revision's `docs/features/automation.md` and
+  public Swift declarations. Older releases may provide only CLI operations;
+  check actual availability. Custom runners may use `test-session` directly.
+  Check both test results and host recovery; do not issue separate CLI input
+  while a test scope owns it or add test controls to the production App.
 
 For either path:
 

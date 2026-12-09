@@ -278,6 +278,15 @@ package struct SimulatorService: Sendable {
         }
     }
 
+    package func withTestRunLock<T>(for device: SimulatorDevice, _ operation: () throws -> T) throws -> T {
+        try stateStore.withTestRunLock(udid: device.stateKey) {
+            try device.verifyBoot()
+            let result = try operation()
+            try device.verifyBoot()
+            return result
+        }
+    }
+
     package func headPose(for device: SimulatorDevice) throws -> HeadPose {
         let nativePose = try nativeHeadPose(for: device)
         return try stateStore.loadHeadPose(udid: device.stateKey, bootIdentifier: device.bootIdentifier, nativePose: nativePose)

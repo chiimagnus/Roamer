@@ -8,6 +8,22 @@ import RoamerCore
 enum AutomationHost {
     static func run(simulator: SimulatorService, bundleID: String, socketPath: String,
                     artifactPath: String? = nil) throws {
+        try InputInterruption.withSignalHandling { interruption in
+            let device = try simulator.bootedAVP(deadline: .now() + 10)
+            try withListener(path: socketPath) { listener, directory in
+                FileHandle.standardOutput.write(Data("READY \(device.udid)\n".utf8))
+                let peer = try listener.accept(deadline: .now() + 240, check: interruption.check)
+                try peer.verifySameUser()
+                try serve(peer: peer, simulator: simulator, device: device,
+                          bundleID: bundleID, directory: directory,
+                          makeArtifactRoot: { try artifactPath.map { try NewOutputDirectory.create(path: $0) } },
+                          interruption: interruption)
+            }
+        }
+    }
+
+    static func withListener<T>(path socketPath: String,
+                                _ operation: (SessionSocket, URL) throws -> T) throws -> T {
         guard socketPath.hasPrefix("/") else {
             throw RoamerAutomationError.configuration("Use an absolute socket path in a private directory")
         }
@@ -20,32 +36,22 @@ enum AutomationHost {
             throw RoamerAutomationError.configuration("Socket parent must be a real, host-owned private directory (0700)")
         }
 
-        try InputInterruption.withSignalHandling { interruption in
-            let device = try simulator.bootedAVP(deadline: .now() + 10)
-            let listener = try SessionSocket.listen(path: socketPath)
-            let result = Result {
-                FileHandle.standardOutput.write(Data("READY \(device.udid)\n".utf8))
-                let peer = try listener.accept(deadline: .now() + 240, check: interruption.check)
-                try peer.verifySameUser()
-                try serve(peer: peer, simulator: simulator, device: device,
-                          bundleID: bundleID, directory: directory, artifactPath: artifactPath,
-                          interruption: interruption)
+        let listener = try SessionSocket.listen(path: socketPath)
+        let result = Result { try operation(listener, directory) }
+        // Never unlink a path for which bind did not succeed.
+        guard unlink(socketPath) == 0 else {
+            let cleanup = "unlink socket: \(String(cString: strerror(errno)))"
+            if case let .failure(original) = result {
+                throw RoamerAutomationError.recovery(original: String(describing: original), cleanup: cleanup)
             }
-            // Never unlink a path for which bind did not succeed.
-            guard unlink(socketPath) == 0 else {
-                let cleanup = "unlink socket: \(String(cString: strerror(errno)))"
-                if case let .failure(original) = result {
-                    throw RoamerAutomationError.recovery(original: String(describing: original), cleanup: cleanup)
-                }
-                throw RoamerAutomationError.transport(cleanup)
-            }
-            try result.get()
+            throw RoamerAutomationError.transport(cleanup)
         }
+        return try result.get()
     }
 
-    private static func serve(
+    static func serve(
         peer: SessionSocket, simulator: SimulatorService, device: SimulatorDevice,
-        bundleID: String, directory: URL, artifactPath: String?, interruption: InputInterruption
+        bundleID: String, directory: URL, makeArtifactRoot: () throws -> URL?, interruption: InputInterruption
     ) throws {
         do {
             let request = try peer.receiveRequest(deadline: .now() + 30, check: interruption.check)
@@ -58,7 +64,7 @@ enum AutomationHost {
             }
 
             try simulator.withCameraSession(for: device, bundleID: bundleID) { session in
-                let artifactRoot = try artifactPath.map { try NewOutputDirectory.create(path: $0) }
+                let artifactRoot = try makeArtifactRoot()
                 var activeRecording: AutomationRecording?
                 let inputInterruption = InputInterruption(externalCheck: {
                     try interruption.check()

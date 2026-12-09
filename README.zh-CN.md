@@ -74,8 +74,8 @@ roamer --device "$UDID" record 10 "$out/recording"
 
 ## XCUITest
 
-仅在 UI Test Target 中添加 SwiftPM 产品 `RoamerAutomation`，并为测试启动同版宿主。
-正式 App 无需依赖 Roamer。
+仅在 UI Test Target 中添加 SwiftPM 产品 `RoamerAutomation`，使用 `roamer test` 运行测试。
+Roamer 自动管理同版宿主、会话与证据，正式 App 无需依赖 Roamer。
 
 [XCUITest 集成指南](docs/features/automation.md)包含版本可用性、完整首个测试、宿主启动、录制、空间输入和失败恢复。
 

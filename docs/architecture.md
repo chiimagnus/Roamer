@@ -62,7 +62,10 @@ belong to the current operation and are not persisted in shared state.
 ## From command to effect
 
 - **Test automation:** UI test → `RoamerAutomation` → local `test-session`
-  host → shared `RoamerCore`. The scope binds the device and App PID and owns
+  host → shared `RoamerCore`. `roamer test` owns the Xcode child, local listener
+  and output root for the run under a per-device test-run lock;
+  `test-session` remains a single-session entry
+  for custom launchers. Each scope binds the device and App PID and owns
   the same device input lock as CLI writers. `SimulatorInputCommand` shares
   input dispatch between the CLI and host; captures and recording reuse Core.
   See [XCUITest integration](features/automation.md).

@@ -88,8 +88,9 @@ When overriding the camera with `pose`, restore it on the same device with
 
 ## XCUITest
 
-Add the `RoamerAutomation` SwiftPM product to your UI test target only,
-and start a matching host for the test. The production App needs no Roamer dependency.
+Add the `RoamerAutomation` SwiftPM product to your UI test target only.
+Run the scheme with `roamer test`, which manages the matching host and
+artifacts automatically. The production App needs no Roamer dependency.
 
 Follow the [XCUITest integration guide](docs/features/automation.md) for
 version availability, a complete first test, launching the host, recording,

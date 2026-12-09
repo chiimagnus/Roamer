@@ -9,10 +9,10 @@ struct CLI {
         let selection = try CLICommand.parseTarget(arguments)
         try await CLI(simulator: SimulatorService(
             udid: selection.udid, deviceSetPath: selection.deviceSetPath
-        )).execute(arguments: selection.arguments, hasDeviceSelector: selection.udid != nil)
+        )).execute(arguments: selection.arguments, hasDeviceSelector: selection.udid != nil, hasCustomDeviceSet: selection.deviceSetPath != nil)
     }
 
-    private func execute(arguments: [String], hasDeviceSelector: Bool) async throws {
+    private func execute(arguments: [String], hasDeviceSelector: Bool, hasCustomDeviceSet: Bool) async throws {
         guard let first = arguments.first else {
             print(CLICommand.rootHelp)
             return
@@ -91,6 +91,16 @@ struct CLI {
                 outputPath: rest[1],
                 options: options
             ))
+
+        case .test:
+            let options = try AutomationTestOptions(arguments: rest)
+            guard hasDeviceSelector else {
+                throw RoamerError.message("test requires an explicit --device")
+            }
+            guard !hasCustomDeviceSet else {
+                throw RoamerError.message("test uses the default device set; use test-session for a custom runner")
+            }
+            try AutomationTestRunner.run(simulator: simulator, options: options)
 
         case .testSession:
             guard rest.count == 2 || rest.count == 3 else { throw RoamerError.message("Usage: \(command.usage)") }

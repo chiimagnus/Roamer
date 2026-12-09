@@ -7,7 +7,7 @@ import XCTest
 final class CLIHelpTests: XCTestCase {
     private let commandPaths: [[String]] = [
         ["devices"], ["status"], ["audio"], ["audio", "status"], ["audio", "capture"],
-        ["record"], ["screenshot"], ["observe"], ["press"], ["scene"], ["test-session"],
+        ["record"], ["screenshot"], ["observe"], ["press"], ["scene"], ["test"], ["test-session"],
         ["launch"], ["wait"], ["terminate"], ["reboot"], ["home"], ["pose"], ["handoff"],
         ["crown"], ["indicator"], ["key"], ["type"], ["gaze"], ["click"],
         ["long-press"], ["double-click"], ["magnify"], ["rotate"], ["drag"],
@@ -181,6 +181,19 @@ final class CLIHelpTests: XCTestCase {
         ] {
             assertFailure(arguments, contains: expected)
         }
+    }
+
+    func testManagedTestRejectsConflictingOptionsBeforeDeviceLookup() {
+        let target = ["--device", "11111111-1111-4111-8111-111111111111"]
+        let options = ["test", "com.example.app", "--", "-project", "My App.xcodeproj", "-scheme", "App"]
+        assertFailure(options, contains: "explicit --device")
+        assertFailure(target + ["--device-set", "/tmp/set"] + options, contains: "default device set")
+        for value in ["-destination", "-resultBundlePath", "-parallel-testing-enabled", "archive", "-xctestrun", "TEST_RUNNER_ROAMER_SESSION_SOCKET=/tmp/other"] {
+            assertFailure(target + options + [value], contains: "Unsupported xcodebuild argument")
+        }
+        assertFailure(target + ["test", "com.example.app", "--"], contains: "scheme")
+        assertFailure(target + options + ["-scheme", "Another"], contains: "once")
+        assertFailure(target + options + ["-workspace", "Other.xcworkspace"], contains: "once")
     }
 
     func testVersionRemainsAvailable() throws {

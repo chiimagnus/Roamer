@@ -49,7 +49,7 @@ public enum RoamerAutomationError: Error, Sendable, CustomStringConvertible {
     }
 }
 
-/// A serial, scoped connection to one explicitly launched macOS Roamer host.
+/// A serial, scoped connection to the matching macOS Roamer host.
 /// Link only into the test target. Not a production application dependency.
 public final class RoamerSession {
     public let identity: RoamerSessionIdentity
@@ -69,11 +69,13 @@ public final class RoamerSession {
         _ operation: (RoamerSession) throws -> T
     ) throws -> T {
         let environment = ProcessInfo.processInfo.environment
-        guard let path = environment["ROAMER_SESSION_SOCKET"], !path.isEmpty,
-              let rawUDID = environment["SIMULATOR_UDID"], let udid = UUID(uuidString: rawUDID),
+        guard let path = environment["ROAMER_SESSION_SOCKET"], !path.isEmpty else {
+            throw RoamerAutomationError.configuration("Run the test using roamer test (or an explicitly configured test-session host).")
+        }
+        guard let rawUDID = environment["SIMULATOR_UDID"], let udid = UUID(uuidString: rawUDID),
               let dataPath = environment["SIMULATOR_SHARED_RESOURCES_DIRECTORY"], !dataPath.isEmpty,
               !appBundleID.isEmpty else {
-            throw RoamerAutomationError.configuration("Run in the intended Simulator with ROAMER_SESSION_SOCKET and its device environment.")
+            throw RoamerAutomationError.configuration("Run in the intended Simulator with its actual device environment and App bundle ID.")
         }
         return try withSession(socketPath: path, device: udid, dataPath: dataPath, appBundleID: appBundleID, operation)
     }
