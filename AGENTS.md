@@ -8,7 +8,8 @@ Do not rely on function names or old plans alone.
 
 ## Engineering approach
 
-Roamer is a Swift CLI that **controls only a booted Apple Vision Pro Simulator**.
+Roamer provides a Swift CLI and test-only API for **booted Apple Vision Pro
+Simulators only**.
 Mac Virtual Display, AirPlay, and wireless connections to a physical Vision Pro
 are not control backends. [Package.swift](Package.swift) defines the toolchain,
 minimum OS, and SwiftPM targets; Bailey's SwiftUI, MVVM, app installation,
@@ -41,6 +42,10 @@ same change.
   by the current operation; detach only its debugger and delete only temporary
   files with proven ownership. Expose cancellation, timeout, partial success,
   and cleanup failures.
+- **Test automation:** The matching `RoamerAutomation` client and finite
+  `test-session` host share Core and device ownership with the CLI. Link only
+  the test target; keep the production App independent. See
+  [XCUITest integration](docs/features/automation.md).
 - **Versioned CLI help:** Discover commands from the actual executable. Keep
   command identity, usage, and help in one owner; every command path must
   provide offline, side-effect-free help. See the
@@ -68,6 +73,7 @@ same change.
 | Environment, builds, debugging | [Development](docs/development.md) |
 | CI, versions, packages, Homebrew | [Release](docs/release.md) |
 | Runtime, C/SIMD, private Xcode interfaces | [Private APIs](docs/private-apis.md) |
+| XCUITest client and host | [XCUITest integration](docs/features/automation.md) |
 | Spatial input, keyboard, AX, debug, scene, audio | The corresponding `## Invariants` and verification section in the [feature guides](docs/README.md#feature-guides) |
 | Issues, PRs, security, attribution | [Contributing](CONTRIBUTING.md), [Security](SECURITY.md), [Notice](NOTICE.md) |
 

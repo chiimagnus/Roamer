@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import Synchronization
 import XCTest
 @testable import RoamerCore
 
@@ -21,6 +22,23 @@ final class InputInterruptionTests: XCTestCase {
         }
         // A new operation has no inherited cancellation.
         XCTAssertEqual(try InputInterruption.withSignalHandling { _ in 7 }, 7)
+    }
+
+    func testExternalInterruptionWakesLongInputPause() throws {
+        let disconnected = Mutex(false)
+        let interruption = InputInterruption(externalCheck: {
+            if disconnected.withLock({ $0 }) {
+                throw RoamerError.message("Peer disconnected")
+            }
+        })
+        DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(50)) {
+            disconnected.withLock { $0 = true }
+        }
+        let start = ContinuousClock.now
+        XCTAssertThrowsError(try interruption.pause(seconds: 60)) {
+            XCTAssertTrue(String(describing: $0).contains("Peer disconnected"))
+        }
+        XCTAssertLessThan(start.duration(to: .now), .seconds(2))
     }
 
     func testRepeatedCancellationNeverRevivesInput() throws {

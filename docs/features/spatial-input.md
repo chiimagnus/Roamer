@@ -6,8 +6,8 @@ Owns `home`, `pose`, `handoff`, `crown`, `indicator`, `gaze`, `click`, `long-pre
 ## Invariants
 
 Gesture coordinates always come from the **original PNG pixels of the latest
-`roamer screenshot`** of the same selected device. A scaled image preview is
-not a coordinate source. Pin the device and set for the whole sequence,
+Simulator screenshot** of the same selected device (CLI or Swift capture).
+A scaled image preview is not a coordinate source. Pin the device and set for the whole sequence,
 including `handoff`.
 
 Use the last native camera pose published by Device Hub unless a confirmed
@@ -20,7 +20,7 @@ Serialize Roamer input sequences, Crown/indicator writes, and reboot per
 device. Resolve geometry and pose inside the input lock and check the boot
 before and after input. Do not operate the manual camera concurrently.
 
-Valid gaze, gesture and pose operations enable native XROS **Show Gaze Target**
+Valid CLI gaze, gesture and pose operations enable native XROS **Show Gaze Target**
 before sending their input. `indicator on|off` explicitly controls visibility.
 Read-only queries, recording, and other commands do not change visibility.
 Visibility is not input ownership or a handoff protocol.
@@ -70,7 +70,9 @@ prototype (temporary viewpoint followed by automatic camera restoration)
 was tested and rejected. It leaves the camera states separate, and the
 captured pixels no longer describe the restored viewpoint.
 Keep screenshots observational; do not reintroduce the option, per-command
-camera resets, or an additional control-session mechanism.
+camera resets, or implicit CLI session state. The separate, explicit
+[XCUITest scope](automation.md) uses the same pose and handoff transaction,
+keeps screenshots observational, and preserves indicator visibility.
 
 The native UI's `PalomaSimConfiguration.setPose` updates its in-process
 `PalomaSimController`. The remote service's `setPose:` is a different setter.

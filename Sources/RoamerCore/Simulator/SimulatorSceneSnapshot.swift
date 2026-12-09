@@ -70,10 +70,25 @@ package struct SimulatorSceneSnapshot: Encodable {
     package static func capture(simulator: SimulatorService, bundleID: String, outputPath: String) throws -> String {
         let device = try simulator.bootedAVP()
         let pid = try simulator.runningPID(bundleID, on: device)
+        return try InputInterruption.withSignalHandling { interruption in
+            try capture(simulator: simulator, device: device, bundleID: bundleID, pid: pid,
+                        outputPath: outputPath, check: interruption.check)
+        }
+    }
+
+    package static func capture(
+        simulator: SimulatorService, device: SimulatorDevice, bundleID: String,
+        pid: Int32, outputPath: String, check: () throws -> Void
+    ) throws -> String {
+        try check()
+        guard try simulator.runningPID(bundleID, on: device, deadline: .now() + 10) == pid else {
+            throw RoamerError.message("Scene target PID changed before capture")
+        }
         try SimulatorSceneRuntime.requireUntracedRunningProcess(pid)
         let directory = try NewOutputDirectory.create(path: outputPath)
         let start = Date()
-        let captures = try SimulatorSceneRuntime.capture(device: device, bundleID: bundleID, pid: pid)
+        let captures = try SimulatorSceneRuntime.capture(device: device, bundleID: bundleID, pid: pid, check: check)
+        try check()
         let finish = Date()
         let scenes = try captures.enumerated().map { index, data in
             try decode(data, bundleID: bundleID, index: index)
@@ -83,11 +98,12 @@ package struct SimulatorSceneSnapshot: Encodable {
         }
         let screenshotStart = Date()
         let image = directory.appendingPathComponent("screenshot.png")
-        try simulator.screenshot(image.path, from: device)
+        try simulator.screenshot(image.path, from: device, deadline: .now() + 20)
         let screenshotFinish = Date()
         let size = try SimulatorObservation.imageDimensions(image)
         let layouts = try SceneDebugRenderer.render(scenes: scenes, directory: directory)
-        guard try simulator.runningPID(bundleID, on: device) == pid else {
+        try check()
+        guard try simulator.runningPID(bundleID, on: device, deadline: .now() + 10) == pid else {
             throw RoamerError.message("实体捕获期间目标运行实例改变；未发布 scene.json")
         }
         let snapshot = SimulatorSceneSnapshot(

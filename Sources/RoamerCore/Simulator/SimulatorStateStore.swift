@@ -21,16 +21,22 @@ struct SimulatorStateStore: Sendable {
     }
 
     func loadHeadPose(udid: String, bootIdentifier: String, nativePose: HeadPose) throws -> HeadPose {
+        try activeHeadPose(udid: udid, bootIdentifier: bootIdentifier, nativePose: nativePose) ?? nativePose
+    }
+
+    /// Ownership is distinct from pose equality: an override may have exactly
+    /// the same transform as the native camera.
+    func activeHeadPose(udid: String, bootIdentifier: String, nativePose: HeadPose) throws -> HeadPose? {
         let url = stateURL(for: udid)
         guard FileManager.default.fileExists(atPath: url.path) else {
-            return nativePose
+            return nil
         }
 
         let data = try Data(contentsOf: url)
         let state = try JSONDecoder().decode(StoredSimulatorState.self, from: data)
         guard state.bootIdentifier == bootIdentifier else {
             try clearHeadPose(udid: udid)
-            return nativePose
+            return nil
         }
         guard let reference = state.nativePoseAtOverride, let override = state.headPose else {
             throw RoamerError.message("Stored pose is uncertain or has no native reference. Run roamer handoff to restore native camera control, or explicitly set a new pose.")
@@ -39,7 +45,7 @@ struct SimulatorStateStore: Sendable {
         // old override so returning to an earlier camera angle cannot revive it.
         guard reference == nativePose else {
             try clearHeadPose(udid: udid)
-            return nativePose
+            return nil
         }
         return override
     }
@@ -81,18 +87,26 @@ struct SimulatorStateStore: Sendable {
     /// when the command exits; never unlink a lock file while another writer
     /// could hold its descriptor.
     func withInputLock<T>(udid: String, _ operation: () throws -> T) throws -> T {
+        try withLock(udid: udid, kind: "input", conflict: "Another Roamer input command owns this Simulator", operation)
+    }
+
+    func withTestRunLock<T>(udid: String, _ operation: () throws -> T) throws -> T {
+        try withLock(udid: udid, kind: "test-run", conflict: "Another Roamer test run owns this Simulator", operation)
+    }
+
+    private func withLock<T>(udid: String, kind: String, conflict: String, _ operation: () throws -> T) throws -> T {
         try FileManager.default.createDirectory(at: rootURL, withIntermediateDirectories: true)
-        let lockURL = rootURL.appendingPathComponent("\(udid).input.lock")
+        let lockURL = rootURL.appendingPathComponent("\(udid).\(kind).lock")
         let descriptor = open(lockURL.path, O_RDWR | O_CREAT | O_CLOEXEC, mode_t(S_IRUSR | S_IWUSR))
         guard descriptor >= 0 else {
-            throw RoamerError.message("Cannot open Simulator input lock: \(String(cString: strerror(errno)))")
+            throw RoamerError.message("Cannot open Simulator \(kind) lock: \(String(cString: strerror(errno)))")
         }
         defer { close(descriptor) }
         guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
             if errno == EWOULDBLOCK {
-                throw RoamerError.message("Another Roamer input command owns this Simulator")
+                throw RoamerError.message(conflict)
             }
-            throw RoamerError.message("Cannot acquire Simulator input lock: \(String(cString: strerror(errno)))")
+            throw RoamerError.message("Cannot acquire Simulator \(kind) lock: \(String(cString: strerror(errno)))")
         }
         return try operation()
     }

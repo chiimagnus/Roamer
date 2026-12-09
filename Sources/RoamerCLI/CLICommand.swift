@@ -5,6 +5,8 @@ import RoamerCore
 enum CLICommand: String, CaseIterable {
     case devices, status, launch, wait, terminate, reboot
     case screenshot, observe, press, scene
+    case test
+    case testSession = "test-session"
     case home, pose, handoff, crown, indicator, key, type, gaze, click
     case longPress = "long-press"
     case doubleClick = "double-click"
@@ -240,6 +242,59 @@ enum CLICommand: String, CaseIterable {
               Interrupts the entire Simulator, not just one app. Use only when
               authorized. The device UDID stays the same but boot identity changes;
               previously observed nodes and saved head pose are no longer current.
+            """)
+        case .test:
+            .init(summary: "Run XCUITest with an automatically managed Roamer host",
+                  arguments: "<bundle-id> [--output <directory>] -- <xcodebuild options>", body: """
+            Example:
+              roamer --device <udid> test com.example.App -- -project App.xcodeproj -scheme App
+
+            Arguments:
+              <bundle-id>  Target App bundle identifier.
+              --output     New results directory (default: .build/roamer-tests/<UUID>).
+              --           Separates Roamer arguments from Xcode options.
+
+            Xcode options:
+              -project or -workspace, -scheme (required), -configuration,
+              -testPlan, -derivedDataPath, -clonedSourcePackagesDirPath, -jobs,
+              -destination-timeout, -default-test-execution-time-allowance,
+              -maximum-test-execution-time-allowance, -only-testing:<selector>,
+              -skip-testing:<selector>, -onlyUsePackageVersionsFromResolvedFile,
+              -skipPackageUpdates, -disableAutomaticPackageResolution, -quiet,
+              and CODE_SIGNING_ALLOWED / ONLY_ACTIVE_ARCH build settings.
+
+            Notes:
+              Requires explicit --device in the default CoreSimulator device set.
+              Roamer owns the destination, serial test execution, host, socket,
+              test action and result bundle; do not specify these separately.
+              Link the matching RoamerAutomation product only to the UI test target.
+              Each withSession scope binds the running App and restores its camera.
+              The host is available for successive scopes during the Xcode test run.
+              Concurrent managed test runs on the same device fail before launch.
+              No environment or socket configuration is required in the test.
+              Results: test.xcresult and artifacts/ inside the output directory.
+              Fails if Xcode fails, host recovery fails, or no session completes.
+              Advanced custom runners can still use test-session directly.
+            """)
+        case .testSession:
+            .init(summary: "Serve one local Swift automation test session",
+                  arguments: "<bundle-id> <socket-path> [artifact-directory]", body: """
+            Arguments:
+              <bundle-id>    Running target App, bound to its actual PID.
+              <socket-path>  New absolute Unix socket path in a private (0700) directory.
+              [artifact-directory]  New host output root for recordings and structured captures.
+                                    Required only for recording, observation and scene calls; existing paths are not overwritten.
+
+            Notes:
+              Requires global --device <udid>. Supports --device-set.
+              Use the matching RoamerAutomation Swift product in the test target only.
+              Pass TEST_RUNNER_ROAMER_SESSION_SOCKET=<socket-path> to xcodebuild.
+              One same-user connection; binds device set, UDID, boot and App PID.
+              Exits after the test scope, interruption, disconnect or timeout.
+              Rejects existing camera overrides and concurrent Roamer input.
+              The test camera scope preserves gaze target visibility.
+              No host UI interaction, arbitrary command execution or network listener.
+              See docs/testing.md for the integration and verification contract.
             """)
         case .screenshot:
             .init(summary: "Capture the entire Simulator display", arguments: "[path]", body: """

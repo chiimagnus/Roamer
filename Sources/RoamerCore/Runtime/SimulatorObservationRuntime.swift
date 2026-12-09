@@ -72,13 +72,16 @@ enum SimulatorObservationRuntime {
     static func readAccessibility(
         device: SimulatorDevice,
         pid: Int32,
-        deadline: DispatchTime? = nil
+        deadline: DispatchTime? = nil,
+        check: () throws -> Void = {}
     ) throws -> [AccessibilityNode] {
-        try withTranslationRoot(device: device, pid: pid, deadline: deadline) { bridge, root, requestClass in
+        try check()
+        return try withTranslationRoot(device: device, pid: pid, deadline: deadline) { bridge, root, requestClass in
             var pending = [root]
             var visited = Set<String>()
             var nodes: [AccessibilityNode] = []
             while let element = pending.popLast() {
+                try check()
                 let identity = try translationIdentity(element, pid: pid)
                 guard visited.insert(identity).inserted else { continue }
                 element.setValue(bridge.token, forKey: "bridgeDelegateToken")
@@ -110,20 +113,25 @@ enum SimulatorObservationRuntime {
                 ))
                 pending.append(contentsOf: children.reversed())
             }
+            try check()
             return nodes
         }
     }
 
-    static func press(device: SimulatorDevice, pid: Int32, objectID: UInt64) throws {
+    static func press(device: SimulatorDevice, pid: Int32, objectID: UInt64,
+                      deadline: DispatchTime? = nil, check: () throws -> Void = {}) throws {
+        try check()
         let targetIdentity = "\(pid):\(objectID)"
-        try withTranslationRoot(device: device, pid: pid, deadline: nil) { bridge, root, requestClass in
+        try withTranslationRoot(device: device, pid: pid, deadline: deadline) { bridge, root, requestClass in
             var pending = [root]
             var visited = Set<String>()
             while let element = pending.popLast() {
+                try check()
                 let identity = try translationIdentity(element, pid: pid)
                 guard visited.insert(identity).inserted else { continue }
                 element.setValue(bridge.token, forKey: "bridgeDelegateToken")
                 if identity == targetIdentity {
+                    try check()
                     let request = try makeRequest(for: element, requestClass: requestClass)
                     try requireSelectors(request, ["setRequestType:", "setActionType:"])
                     request.setValue(7, forKey: "requestType")
@@ -132,6 +140,7 @@ enum SimulatorObservationRuntime {
                         throw NativeAccessibilityError.failed("\(identity) press 超时或没有 response")
                     }
                     try validatePressReply(reply, identity: identity)
+                    try check()
                     return
                 }
                 let request = try makeRequest(for: element, requestClass: requestClass)

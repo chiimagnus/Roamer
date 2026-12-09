@@ -49,7 +49,8 @@ All help paths and version work even without a usable Xcode installation.
 With no booted Simulator, device-dependent commands fail explicitly.
 Do not seize foreground UI to verify them.
 
-See the [README](../README.md#install) for Homebrew installation.
+See the [README](../README.md#install) for Homebrew installation and
+[XCUITest integration](features/automation.md) for a consumer test setup.
 Do not introduce a Makefile, second CLI backend, or App packaging project for it.
 
 ## Fixture and real execution

@@ -12,8 +12,6 @@ package enum SimulatorAccessibility {
     ) throws -> Int32 {
         let timeout = try timeoutNanoseconds(timeoutSeconds)
         let deadline = DispatchTime.now() + .nanoseconds(Int(timeout))
-        var lastFailure: NativeAccessibilityError?
-
         let device: SimulatorDevice
         let pid: Int32
         do {
@@ -21,12 +19,30 @@ package enum SimulatorAccessibility {
             pid = try simulator.runningPID(bundleID, on: device, deadline: deadline)
         } catch {
             if deadlineReached(deadline) {
-                throw timeoutError(seconds: timeoutSeconds, lastFailure: lastFailure)
+                throw timeoutError(seconds: timeoutSeconds, lastFailure: nil)
             }
             throw error
         }
+        return try wait(simulator: simulator, device: device, bundleID: bundleID, pid: pid,
+                        timeoutSeconds: timeoutSeconds, deadline: deadline)
+    }
 
+    package static func wait(
+        simulator: SimulatorService, device: SimulatorDevice, bundleID: String, pid: Int32,
+        timeoutSeconds: Double, check: () throws -> Void
+    ) throws -> Int32 {
+        let timeout = try timeoutNanoseconds(timeoutSeconds)
+        return try wait(simulator: simulator, device: device, bundleID: bundleID, pid: pid,
+                        timeoutSeconds: timeoutSeconds, deadline: .now() + .nanoseconds(Int(timeout)), check: check)
+    }
+
+    private static func wait(
+        simulator: SimulatorService, device: SimulatorDevice, bundleID: String, pid: Int32,
+        timeoutSeconds: Double, deadline: DispatchTime, check: () throws -> Void = {}
+    ) throws -> Int32 {
+        var lastFailure: NativeAccessibilityError?
         while true {
+            try check()
             guard !deadlineReached(deadline) else {
                 throw timeoutError(seconds: timeoutSeconds, lastFailure: lastFailure)
             }
@@ -47,8 +63,9 @@ package enum SimulatorAccessibility {
                 _ = try SimulatorObservationRuntime.readAccessibility(
                     device: device,
                     pid: pid,
-                    deadline: deadline
+                    deadline: deadline, check: check
                 )
+                try check()
                 guard try simulator.runningPID(bundleID, on: device, deadline: deadline) == pid else {
                     throw RoamerError.message("AX ready 后目标运行实例已改变")
                 }
@@ -79,9 +96,19 @@ package enum SimulatorAccessibility {
     package static func press(simulator: SimulatorService, bundleID: String, nodeID: String) throws {
         let device = try simulator.bootedAVP()
         let pid = try simulator.runningPID(bundleID, on: device)
+        try press(simulator: simulator, device: device, bundleID: bundleID, pid: pid, nodeID: nodeID)
+    }
+
+    package static func press(simulator: SimulatorService, device: SimulatorDevice, bundleID: String,
+                              pid: Int32, nodeID: String, deadline: DispatchTime? = nil,
+                              check: () throws -> Void = {}) throws {
+        try check()
+        guard try simulator.runningPID(bundleID, on: device, deadline: deadline) == pid else {
+            throw RoamerError.message("AX press target PID changed")
+        }
         let objectID = try objectID(from: nodeID, expectedPID: pid)
-        try SimulatorObservationRuntime.press(device: device, pid: pid, objectID: objectID)
-        guard try simulator.runningPID(bundleID, on: device) == pid else {
+        try SimulatorObservationRuntime.press(device: device, pid: pid, objectID: objectID, deadline: deadline, check: check)
+        guard try simulator.runningPID(bundleID, on: device, deadline: deadline) == pid else {
             throw RoamerError.message("AX press 期间目标运行实例改变")
         }
     }

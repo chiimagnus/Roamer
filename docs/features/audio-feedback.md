@@ -1,6 +1,7 @@
 # Simulator audio and A/V recording
 
 Owns the long-term contracts for `audio status`, `audio capture`, and `record`.
+The [Swift recording API](automation.md#record-audio-and-video) uses the same recorder.
 
 ## Invariants
 

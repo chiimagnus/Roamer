@@ -3,7 +3,7 @@ import CoreMedia
 import Darwin
 import Foundation
 
-final class SimulatorRecording: @unchecked Sendable {
+package final class SimulatorRecording: @unchecked Sendable {
     enum State: String, Codable, Sendable {
         case preparing, recording, finalizing, completed, failed
     }
@@ -14,7 +14,7 @@ final class SimulatorRecording: @unchecked Sendable {
 
     private enum Phase { case preparing, capturing, finishing, finished }
 
-    struct Manifest: Codable, Equatable, Sendable {
+    package struct Manifest: Codable, Equatable, Sendable {
         let schemaVersion: Int
         let state: State
         let deviceUDID: String
@@ -26,11 +26,11 @@ final class SimulatorRecording: @unchecked Sendable {
         let targetVideoBitRate: Int?
         let audioManifestFile: String?
         let rawAudioFile: String?
-        let finalRecordingFile: String?
+        package let finalRecordingFile: String?
         let partialRecordingFile: String?
         let finalVideo: SimulatorRecordedMedia.VideoInfo?
         let finalRecordingBytes: Int?
-        let finalDurationSeconds: Double?
+        package let finalDurationSeconds: Double?
         let audioFirstSampleHostTime: UInt64?
         let audioFirstSampleHostTimeNanos: UInt64?
         let statistics: SimulatorLiveMovie.Statistics?
@@ -62,7 +62,7 @@ final class SimulatorRecording: @unchecked Sendable {
     private var finalInfo: SimulatorRecordedMedia.MediaInfo?
     private var completionReason: CompletionReason?
 
-    init(device: SimulatorDevice, requestedDurationSeconds: Double,
+    package init(device: SimulatorDevice, requestedDurationSeconds: Double,
          outputDirectory: URL, options: SimulatorRecordingOptions) throws {
         try Self.validateDuration(requestedDurationSeconds)
         self.device = device
@@ -71,27 +71,27 @@ final class SimulatorRecording: @unchecked Sendable {
         self.options = options
     }
 
-    var manifestPath: String { directory.appendingPathComponent("recording.json").path }
+    package var manifestPath: String { directory.appendingPathComponent("recording.json").path }
 
     private var partialURL: URL { directory.appendingPathComponent("recording.partial.mov") }
     private var finalURL: URL { directory.appendingPathComponent("recording.mov") }
 
-    static func validateDuration(_ seconds: Double) throws {
+    package static func validateDuration(_ seconds: Double) throws {
         guard seconds.isFinite, seconds >= 0.000_000_001,
               seconds < Double(Int64.max) / 1_000_000_000 else {
             throw RoamerError.message("duration-sec 超出可表示的录制时间范围")
         }
     }
 
-    func run() async throws -> Manifest {
+    package func run(onReady: @Sendable () -> Void = {}) async throws -> Manifest {
         try await withTaskCancellationHandler {
-            try await capture()
+            try await capture(onReady: onReady)
         } onCancel: {
             requestInterruption()
         }
     }
 
-    private func capture() async throws -> Manifest {
+    private func capture(onReady: @Sendable () -> Void) async throws -> Manifest {
         _ = try write(state: .preparing)
         do {
             try checkInterruption()
@@ -129,6 +129,7 @@ final class SimulatorRecording: @unchecked Sendable {
                 phase = .capturing
                 _ = try write(state: .recording)
             }
+            onReady()
             let captured = try audio.waitUntilComplete()
             framebuffer.stopFrames()
             try lock.withLock {
@@ -170,7 +171,9 @@ final class SimulatorRecording: @unchecked Sendable {
         } catch {
             let primary = lock.withLock {
                 phase = .finishing
-                return captureFailure ?? String(describing: error)
+                let operationFailure = String(describing: error)
+                guard let captureFailure, captureFailure != operationFailure else { return operationFailure }
+                return "\(captureFailure)；\(operationFailure)"
             }
             var failures = [primary]
             do {
@@ -199,7 +202,7 @@ final class SimulatorRecording: @unchecked Sendable {
         }
     }
 
-    func requestCompletion() {
+    package func requestCompletion() {
         let (owner, tooEarly) = lock.withLock {
             switch phase {
             case .preparing: return (nil as SimulatorAudioCapture?, true)
@@ -211,7 +214,7 @@ final class SimulatorRecording: @unchecked Sendable {
         else { owner?.requestCompletion() }
     }
 
-    func requestInterruption() {
+    package func requestInterruption() {
         let owners = lock.withLock {
             guard phase != .finished else {
                 return (nil as SimulatorAudioCapture?, nil as SimulatorLiveMovie?)

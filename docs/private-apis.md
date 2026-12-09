@@ -38,7 +38,8 @@ own their specific behavior.
 - [Audio and recording](features/audio-feedback.md): CoreSimulator HostRoute,
   audio capture, and recording.
 
-Keep feature-specific details in these guides.
+Keep feature-specific details in these guides. The [XCUITest host](features/automation.md)
+uses the same native paths; the Swift client does not invoke private interfaces.
 
 ## Runtime and ABI
 

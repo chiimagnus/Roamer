@@ -1,5 +1,5 @@
 name: Feature request
-description: Suggest a Roamer CLI capability
+description: Suggest a Roamer CLI or test automation capability
 title: "[Feature]: "
 body:
   - type: markdown

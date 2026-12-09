@@ -17,6 +17,14 @@ source during installation. Running it still requires the local private
 Xcode/Simulator runtime. There is no separate App signing/notarization process
 or Intel distribution channel; do not invent a certificate workflow.
 
+Since v0.4.0, the same repository tag versions the `RoamerAutomation`
+SwiftPM product and its matching macOS CLI. Xcode resolves the source
+package directly from the repository; no separate SDK archive or registry
+publication is needed. Verify remote tag resolution and import in a
+consumer, in addition to the executable release. Local fixed-revision
+verification is not remote package availability. See the
+[XCUITest integration guide](features/automation.md) for setup.
+
 ## CI
 
 [ci.yml](../.github/workflows/ci.yml) runs on pushes to `main` and PRs targeting

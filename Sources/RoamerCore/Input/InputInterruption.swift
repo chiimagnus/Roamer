@@ -8,7 +8,11 @@ package final class InputInterruption: Sendable {
     private let cancelled = Mutex(false)
     private let wake = DispatchSemaphore(value: 0)
 
-    package init() {}
+    private let externalCheck: (@Sendable () throws -> Void)?
+
+    package init(externalCheck: (@Sendable () throws -> Void)? = nil) {
+        self.externalCheck = externalCheck
+    }
 
     /// CLI input commands are finite and execute serially in a single process.
     /// Catch ordinary termination signals until the owned input is released.
@@ -58,11 +62,20 @@ package final class InputInterruption: Sendable {
         if cancelled.withLock({ $0 }) {
             throw RoamerError.message("Simulator input interrupted")
         }
+        try externalCheck?()
     }
 
     func pause(seconds: Double) throws {
         try check()
-        _ = wake.wait(timeout: .now() + seconds)
+        let deadline = DispatchTime.now() + seconds
+        if externalCheck == nil {
+            _ = wake.wait(timeout: deadline)
+        } else {
+            while DispatchTime.now() < deadline {
+                _ = wake.wait(timeout: min(deadline, .now() + .milliseconds(100)))
+                try check()
+            }
+        }
         try check()
     }
 }

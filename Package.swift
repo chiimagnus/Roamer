@@ -5,10 +5,12 @@ import PackageDescription
 let package = Package(
     name: "Roamer",
     platforms: [
-        .macOS("26.6")
+        .macOS("26.6"),
+        .visionOS("27.0")
     ],
     products: [
-        .executable(name: "roamer", targets: ["RoamerCLI"])
+        .executable(name: "roamer", targets: ["RoamerCLI"]),
+        .library(name: "RoamerAutomation", targets: ["RoamerAutomation"])
     ],
     targets: [
         .target(
@@ -21,11 +23,12 @@ let package = Package(
         ),
         .executableTarget(
             name: "RoamerCLI",
-            dependencies: ["RoamerCore"]
+            dependencies: ["RoamerCore", "RoamerAutomation"]
         ),
+        .target(name: "RoamerAutomation"),
         .testTarget(
             name: "RoamerCoreTests",
-            dependencies: ["RoamerCore", "RoamerCLI"]
+            dependencies: ["RoamerCore", "RoamerCLI", "RoamerAutomation"]
         )
     ]
 )
