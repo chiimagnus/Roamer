@@ -18,13 +18,10 @@ Xcode/Simulator runtime. There is no separate App signing/notarization process
 or Intel distribution channel; do not invent a certificate workflow.
 
 The source package also exports `RoamerAutomation` for test targets.
-After a release containing that product, consumers can pin the matching
-source tag and use its host executable. Before publication, a consumer may
-resolve an immutable commit from a local Git repository and build its host
-from the same commit. The [consumer acceptance record](../Tests/AutomationProbe/README.md)
-includes the actual fixed-revision XCUITest workflow. Do not claim the library
-is available in a release until its tag actually contains the product.
-See [programmable automation](features/automation.md).
+A release containing it must provide a matching host binary and source tag;
+check that consumers can resolve that tag and import the product. Local
+fixed-revision verification is not remote package availability. See the
+[XCUITest integration guide](features/automation.md) for consumer setup.
 
 ## CI
 

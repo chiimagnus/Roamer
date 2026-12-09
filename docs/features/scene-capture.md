@@ -3,7 +3,8 @@
 Owns `scene`: briefly attach to the target App, read Apple's native spatial
 scene debug representation, decode entity hierarchy, transforms, and
 model-local bounds, then detach and publish JSON, the original plist, a real
-screenshot, and geometry debug views.
+screenshot, and geometry debug views. The
+[Swift test API](automation.md#spatial-input-and-scene-inspection) uses this same capture.
 
 ## Invariants
 

@@ -33,7 +33,7 @@ defines command discovery and the boundary between help, guides, and Skill.
 
 | Document | User capability | Update when |
 | --- | --- | --- |
-| [Programmable automation](features/automation.md) | Swift test scopes, camera, screenshots | Client/host protocol, ownership, public API, or integration changes |
+| [XCUITest integration](features/automation.md) | Swift package setup, test launcher, scoped camera, input, AX, scene and recording | Public API, host lifecycle, version or integration changes |
 | [Simulator control](features/simulator-control.md) | Select a Simulator, launch or terminate Apps, reboot, take screenshots | Device, PID, boot, or display semantics change |
 | [Spatial input](features/spatial-input.md) | Gaze, gestures, head pose, handoff, Crown, gaze indicator | Projection, trajectories, camera control, or platform messages change |
 | [Keyboard input](features/keyboard-input.md) | Key/type, modifiers, input mode, release | Key codes, characters, or focus semantics change |
@@ -45,16 +45,17 @@ defines command discovery and the boundary between help, guides, and Skill.
 ## Testing and contributing
 
 The [Simulator Fixture](../Tests/SimulatorFixture/README.md) guide explains
-the independent test App and oracle. [Testing](testing.md) is the sole owner
-of acceptance requirements.
+the independent test App and oracle. The [external XCUITest acceptance record](../Tests/AutomationProbe/README.md)
+contains consumer reproduction and measured results. [Testing](testing.md)
+owns acceptance requirements.
 
 [Contributing](../CONTRIBUTING.md) describes the contribution process,
 [Security](../SECURITY.md) owns vulnerability reporting and trust boundaries,
 and [Notice](../NOTICE.md) records attribution and licenses. Issue and PR
 templates collect reproduction and verification evidence. Root
 [AGENTS.md](../AGENTS.md) is the single AI development entry point.
-The [Roamer Skill](../skills/roamer/SKILL.md) guides agents using the CLI,
-not agents maintaining Roamer itself.
+The [Roamer Skill](../skills/roamer/SKILL.md) guides agents using the CLI or
+Swift test API, not agents maintaining Roamer itself.
 
 ## Maintaining documentation
 

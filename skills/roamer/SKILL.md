@@ -1,14 +1,24 @@
 ---
 name: roamer
-description: Operate, inspect, and validate visionOS apps in Apple Vision Pro Simulator with Roamer CLI.
+description: Operate, inspect, and validate visionOS apps in Apple Vision Pro Simulator using Roamer CLI or its Swift XCUITest API.
 ---
 
 # Roamer
 
-Use the selected `roamer` executable's `--help` as the source of truth.
-Follow its advertised command paths and read their help before using them.
-Do not probe unadvertised help flags on older executable versions.
-If the CLI is missing, see the [installation guide](https://github.com/chiimagnus/Roamer#install).
+Choose the path according to the task:
+
+- Interactive development, one-off inspection and debugging: use the selected
+  `roamer` executable's advertised `--help`. Do not probe unadvertised options.
+  See [installation](https://github.com/chiimagnus/Roamer#install) if needed.
+- Repeatable native UI tests: use `RoamerAutomation` from the same source
+  revision as the finite `test-session` host. Read the matching revision's
+  `docs/features/automation.md` and public Swift declarations before integrating.
+  Link only the UI test target; do not add test controls to the production App.
+  Confirm the product actually exists in the selected package; older releases
+  may provide only the CLI. Keep one host per test scope and check both host
+  and XCTest results. Do not issue separate CLI input while the scope owns it.
+
+For either path:
 
 - Confirm the intended Simulator and app. Use the advertised inventory and
   device-selection capabilities; pin the same device and device set throughout
@@ -20,11 +30,11 @@ If the CLI is missing, see the [installation guide](https://github.com/chiimagnu
   unrelated coordinate spaces.
 - Choose evidence according to the result: screenshots for static appearance,
   recordings for motion or A/V timing, actual measurements for performance.
-  Follow the installed command's output, state, and lifecycle contracts.
+  Follow the selected interface's output, state, and lifecycle contracts.
 - Prefer the native viewpoint unless the task requires a camera change.
   After an automation sequence that overrides the camera, restore native
-  control on the same device using the advertised recovery command
-  (`handoff` when available), including after recoverable failures.
+  control on the same device using the scope's handoff or the advertised CLI
+  recovery command, including after recoverable failures. Recover only owned state.
   Preserve the gaze indicator; do not move the host pointer to simulate recovery.
 - Verify actual app behavior, not just command success. Inspect uncertain
   results before retrying. Keep useful evidence and manage only resources

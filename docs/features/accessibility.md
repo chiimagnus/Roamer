@@ -1,7 +1,8 @@
 # Accessibility and observation
 
-Owns ordinary `observe`, `wait`, and `press`. See [Debug overlay](debug-overlay.md)
-for the `observe --debug` overlay contract.
+Owns ordinary `observe`, `wait`, and `press`, including their
+[Swift test API](automation.md#spatial-input-and-scene-inspection) equivalents.
+See [Debug overlay](debug-overlay.md) for the `observe --debug` overlay contract.
 
 ## Invariants
 

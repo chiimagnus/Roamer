@@ -19,7 +19,7 @@ body:
     id: reproduce
     attributes:
       label: Steps to reproduce
-      description: Include the commands, preconditions, and any shared Simulator or debugger state.
+      description: Include the commands or test method, preconditions, and any shared Simulator or debugger state.
       placeholder: |
         1. Boot exactly one Apple Vision Pro Simulator ...
         2. Run roamer ...
@@ -30,7 +30,8 @@ body:
     id: version
     attributes:
       label: Roamer version or commit
-      placeholder: 0.1.1 or abc1234
+      description: For XCUITest, include both the host and Swift package revisions.
+      placeholder: Release tag or commit SHA
     validations:
       required: true
   - type: textarea

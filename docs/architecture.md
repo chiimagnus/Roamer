@@ -1,8 +1,9 @@
 # Architecture and ownership
 
-Roamer is a Swift command-line tool on macOS that uses Xcode and CoreSimulator
-runtime capabilities to control **one explicitly bound booted AVP Simulator per operation**. This page owns
-entry points, layering, state, execution paths, and failure boundaries.
+Roamer exposes a macOS CLI and test-only Swift client for Xcode and CoreSimulator
+runtime capabilities. Each operation controls **one explicitly bound booted AVP
+Simulator**. This page owns entry points, layering, state, execution paths,
+and failure boundaries.
 See the [feature guides](README.md#feature-guides) for feature-specific invariants.
 
 ## Entry points and dependency direction
@@ -61,9 +62,10 @@ belong to the current operation and are not persisted in shared state.
 ## From command to effect
 
 - **Test automation:** UI test → `RoamerAutomation` → local `test-session`
-  host → shared `SimulatorService` camera scope. The scope owns the same
-  device input lock as CLI writers, and binds the App PID for its lifetime.
-  See [programmable automation](features/automation.md).
+  host → shared `RoamerCore`. The scope binds the device and App PID and owns
+  the same device input lock as CLI writers. `SimulatorInputCommand` shares
+  input dispatch between the CLI and host; captures and recording reuse Core.
+  See [XCUITest integration](features/automation.md).
 - **Device and input:** CLI → SimulatorService/Input → `simctl` or Simulator
   HID → target Simulator/App. Coordinate-based input uses original Simulator
   screenshot pixels only.

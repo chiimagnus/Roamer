@@ -27,6 +27,11 @@ non-security bugs. Public reports must not contain real private data.
 - **Device and target identity:** Confirm exactly one booted AVP Simulator,
   its UDID, and the target PID. Reject poses, AX nodes, and debugging sessions
   from an earlier boot or App instance.
+- **Test host:** Accept one same-user local socket connection in a host-owned
+  private directory. Bind the selected device and running App; the endpoint
+  is not a remote server or a general command-execution interface. Treat
+  same-user processes and the test code as trusted. Keep captured artifacts local
+  unless their owner explicitly authorizes sharing. See [XCUITest integration](docs/features/automation.md).
 - **Private interfaces:** Fail on class, selector, or C/SIMD ABI mismatch.
   Do not bypass signing, entitlements, or system-service permissions, or put
   guessed addresses or fallback implementations into production.

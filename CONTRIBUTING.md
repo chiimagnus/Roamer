@@ -1,6 +1,6 @@
 # Contributing to Roamer
 
-Roamer is a Swift CLI for **Apple Vision Pro Simulator**, not physical Vision Pro.
+Roamer provides a CLI and test-only Swift API for **Apple Vision Pro Simulator**, not physical Vision Pro.
 Start with the [README](README.md) as a user, or with [AGENTS.md](AGENTS.md)
 and the [documentation index](docs/README.md) as a contributor.
 
@@ -13,6 +13,7 @@ For bugs, include the actual and expected results, minimal reproduction steps,
 Roamer version or commit, macOS, Xcode, visionOS Simulator runtime, and the
 number of booted devices. For input, AX, or A/V issues, include the target
 App, input mode, output status, and whether an external debugger is attached.
+For XCUITest issues, include the host and package revisions and both exit statuses.
 
 Logs, screenshots, device identifiers, and output directories can contain
 private information. Redact them before sharing. Follow [SECURITY.md](SECURITY.md)

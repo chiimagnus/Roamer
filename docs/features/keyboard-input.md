@@ -2,7 +2,8 @@
 
 Owns `key` and `type`. The `key` command sends verified HID usages and
 chords. The `type` command maps a limited character set to keystrokes after
-confirming that the visionOS input mode is supported.
+confirming that the visionOS input mode is supported. The
+[Swift test API](automation.md#spatial-input-and-scene-inspection) uses the same input path.
 
 ## Invariants
 

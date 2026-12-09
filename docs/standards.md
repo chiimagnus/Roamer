@@ -14,8 +14,9 @@ Simulator. Prefer native Swift, Foundation, and platform APIs, checking
 availability against the actual SDK. Do not raise the minimum OS or add
 compatibility wrappers merely for modern syntax.
 
-Roamer is a CLI. **Bailey's MVVM, SwiftUI, and window lifecycle conventions
-do not apply.** Follow the existing ownership of state, HID, and private ABI.
+Roamer is a CLI and test automation library, not an App. **Bailey's MVVM,
+SwiftUI, and window lifecycle conventions do not apply.** Follow the existing
+ownership of state, HID, and private ABI.
 
 ## Arguments, errors, and machine output
 
@@ -63,7 +64,9 @@ make the executable the primary operating manual for both humans and agents.
   fields and states rather than parse explanatory prose.
 - **Documentation boundaries:** The README is onboarding, feature guides
   explain stable invariants and implementation, and the Roamer Skill routes
-  agents to the actual help and retains only stable cross-command principles.
+  agents to actual CLI help or the matching Swift interface. The
+  [XCUITest guide](features/automation.md) owns client setup and lifecycle;
+  public Swift declarations own API signatures.
   Do not duplicate command tables, options, defaults, or version-specific
   protocols in Skills. Add extra documentation commands only for a real
   discoverability or schema need not met by ordinary help.
@@ -78,6 +81,9 @@ make the executable the primary operating manual for both humans and agents.
 - Keep short argument and state operations synchronous. Assign explicit
   ownership for expensive I/O, deadlines, termination, and cancellation.
   An `async` declaration does not by itself move work off the current thread.
+- Keep the test client and host version-compatible and share CLI/Core dispatch,
+  deadlines and resource ownership. Do not add private platform bindings to the
+  client or production consumer App. See [XCUITest integration](features/automation.md).
 - Resolve Swift 6 concurrency diagnostics using actual isolation. Do not hide
   races using `nonisolated(unsafe)`, swallowed errors, or arbitrary sleeps.
 - Verify Objective-C runtime and private C/SIMD layouts and signatures using

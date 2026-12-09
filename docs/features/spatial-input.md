@@ -6,8 +6,8 @@ Owns `home`, `pose`, `handoff`, `crown`, `indicator`, `gaze`, `click`, `long-pre
 ## Invariants
 
 Gesture coordinates always come from the **original PNG pixels of the latest
-`roamer screenshot`** of the same selected device. A scaled image preview is
-not a coordinate source. Pin the device and set for the whole sequence,
+Simulator screenshot** of the same selected device (CLI or Swift capture).
+A scaled image preview is not a coordinate source. Pin the device and set for the whole sequence,
 including `handoff`.
 
 Use the last native camera pose published by Device Hub unless a confirmed

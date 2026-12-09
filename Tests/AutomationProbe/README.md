@@ -6,24 +6,30 @@ See [programmable automation](../../docs/features/automation.md) for the contrac
 
 ## Reproduce
 
-Use a **dedicated, already booted visionOS 27.2 test Simulator** and the
-sibling HappyPianist checkout containing commit
-`aa83cd39ec156bbc71bb2dd6d17a5d19ce08fbea` or a later compatible revision.
+Use a **dedicated, already booted visionOS 27.2 test Simulator** and a
+sibling HappyPianist checkout containing `ac85788080a9f857554d6cd54e37607f0a21552c`
+or a later compatible revision. This consumer revision supports all three
+modes. The implementation revision verified below is
+`f644e211f9df19cc9f59ed1decc11e2d13fbb47f`; both commits were local at acceptance.
 Do not use a device with another active controller or outstanding pose override.
 
 ```sh
 cd ../HappyPianist
-bash scripts/test-roamer.sh <test-device-UDID>
-bash scripts/test-roamer.sh <test-device-UDID> recording
-ROAMER_TEST_REVISION=<roamer-commit> bash scripts/test-roamer.sh <test-device-UDID> spatial
+UDID="YOUR-SIMULATOR-UDID"
+export ROAMER_TEST_REVISION=f644e211f9df19cc9f59ed1decc11e2d13fbb47f
+bash scripts/test-roamer.sh "$UDID" viewpoints
+bash scripts/test-roamer.sh "$UDID" recording
+bash scripts/test-roamer.sh "$UDID" spatial
 ```
 
-The actual consumer now owns the test code, viewpoints, test-only package
-dependency and launcher. It builds the matching Roamer host and uses the
-same local SwiftPM product in its separate test project. The historical
-snapshot patch and launcher remain reproducible from Roamer commit `8cc42ef`;
-they are no longer maintained as a second copy of the consumer tests.
-Inspect all six original PNG attachments and the independent App assertions.
+The consumer owns the test code, viewpoints, package dependency and launcher.
+Its launcher can resolve the same immutable local Git revision used for the
+host, or use the sibling working checkout when `ROAMER_TEST_REVISION` is unset.
+See the consumer's `docs/testing.md` for prerequisites, artifacts and assertions.
+The recording verifier also requires ffmpeg/ffprobe. Historical snapshot
+patches remain reproducible from Roamer commit `8cc42ef`; they are not a
+second maintained copy of the consumer tests. Inspect the actual images,
+media verification and independent App assertions.
 
 ## Historical feasibility result (2026-12-09, `15b9736`)
 
