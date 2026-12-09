@@ -17,6 +17,13 @@ source during installation. Running it still requires the local private
 Xcode/Simulator runtime. There is no separate App signing/notarization process
 or Intel distribution channel; do not invent a certificate workflow.
 
+The source package also exports `RoamerAutomation` for test targets.
+After a release containing that product, consumers can pin the matching
+source tag and use its host executable; before publication use a matching
+local checkout for development acceptance. Do not claim the library is
+available in a release until its tag actually contains the product.
+See [programmable automation](features/automation.md).
+
 ## CI
 
 [ci.yml](../.github/workflows/ci.yml) runs on pushes to `main` and PRs targeting

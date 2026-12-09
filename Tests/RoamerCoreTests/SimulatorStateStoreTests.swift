@@ -27,6 +27,20 @@ final class SimulatorStateStoreTests: XCTestCase {
         XCTAssertEqual(try store.loadHeadPose(udid: udid, bootIdentifier: "boot", nativePose: native), native)
     }
 
+    func testActiveOverrideDistinguishesNativePoseFromOwnedOverride() throws {
+        let store = SimulatorStateStore(rootURL: directory)
+        let native = try pose(0.5)
+        XCTAssertNil(try store.activeHeadPose(udid: udid, bootIdentifier: "boot", nativePose: native))
+        try store.saveHeadPose(native, nativePose: native, udid: udid, bootIdentifier: "boot")
+        XCTAssertEqual(try store.activeHeadPose(udid: udid, bootIdentifier: "boot", nativePose: native), native)
+        let moved = try pose(2)
+        XCTAssertNil(try store.activeHeadPose(udid: udid, bootIdentifier: "boot", nativePose: moved))
+        XCTAssertNil(try store.activeHeadPose(udid: udid, bootIdentifier: "boot", nativePose: native))
+        try store.markHeadPoseUncertain(udid: udid, bootIdentifier: "boot")
+        XCTAssertThrowsError(try store.activeHeadPose(udid: udid, bootIdentifier: "boot", nativePose: native))
+        XCTAssertNil(try store.activeHeadPose(udid: udid, bootIdentifier: "replacement", nativePose: native))
+    }
+
     func testSavedPoseLoadsWithinSameBootSession() throws {
         let store = SimulatorStateStore(rootURL: directory)
         let native = try pose(0.5)

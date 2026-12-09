@@ -7,7 +7,7 @@ import XCTest
 final class CLIHelpTests: XCTestCase {
     private let commandPaths: [[String]] = [
         ["devices"], ["status"], ["audio"], ["audio", "status"], ["audio", "capture"],
-        ["record"], ["screenshot"], ["observe"], ["press"], ["scene"],
+        ["record"], ["screenshot"], ["observe"], ["press"], ["scene"], ["test-session"],
         ["launch"], ["wait"], ["terminate"], ["reboot"], ["home"], ["pose"], ["handoff"],
         ["crown"], ["indicator"], ["key"], ["type"], ["gaze"], ["click"],
         ["long-press"], ["double-click"], ["magnify"], ["rotate"], ["drag"],

@@ -1,11 +1,8 @@
-# Issue #26: XCUITest camera transport experiment
+# Issue #26: external XCUITest acceptance
 
-This is a finite, experimental acceptance probe, not a supported SDK or a
-released automation protocol. It establishes whether a real visionOS UI test
-runner can call the existing macOS Roamer core without launching a CLI for each
-operation or modifying the App. A local Unix-domain stream socket worked on the
-tested Simulator. There is no HTTP server, production App endpoint, or second
-Simulator backend.
+Verify the actual SwiftPM `RoamerAutomation` product from an external visionOS
+UI test target, using the matching finite macOS host and existing RoamerCore.
+See [programmable automation](../../docs/features/automation.md) for the contract.
 
 ## Reproduce
 
@@ -19,15 +16,14 @@ bash Tests/AutomationProbe/verify.sh /path/to/HappyPianist <test-device-UDID>
 ```
 
 The script archives the pinned commit into a new ignored acceptance directory,
-creates an empty private-score resource directory, applies the exact test
-method, and compiles the same wire implementation on both platforms. The
-original consumer checkout is not modified. The test runner receives the
-private socket path through `TEST_RUNNER_ROAMER_PROBE_SOCKET`, and the host
-binds to an explicit device and the actual running App PID. The PNG bytes
-become XCTest attachments. Inspect all four exported images; a successful
+creates an empty private-score resource directory, and adds a local SwiftPM
+package reference and the actual test method to the UI test target only.
+The original consumer checkout is not modified. The test runner receives
+`ROAMER_SESSION_SOCKET` via `TEST_RUNNER_ROAMER_SESSION_SOCKET`. Original PNG
+bytes become XCTest attachments. Inspect all six exported images; a successful
 request or changed pixels alone is not a visual acceptance criterion.
 
-## Observed result (2026-12-09)
+## Historical feasibility result (2026-12-09, `15b9736`)
 
 - Xcode 27.2 (27B5038j), Swift 6.4.2, macOS 27.3, Apple Vision Pro Simulator
   visionOS 27.2 (24N5114a), arm64.
@@ -51,19 +47,67 @@ request or changed pixels alone is not a visual acceptance criterion.
   These local artifacts are not tracked. The test runner reported a QoS
   priority-inversion warning during navigation; the test still passed.
 
+## Public product acceptance (2026-12-09)
+
+- `bash Tests/AutomationProbe/verify.sh ../HappyPianist <test-UDID>` completed;
+  `RecitalUITests/testRoamerCameraSession()` passed in 68.940 seconds, zero
+  failures/skips, host and xcodebuild both exited 0.
+- The actual local SwiftPM product built for visionOS 27.2, with no production
+  App dependency. Six PNG attachments were exported and visually reviewed:
+  native before/after, full stage, hands, elevated overhead and pedals.
+  The final image returns to the original native framing. Scale and initial
+  position assertions, play, advance, pause, and return to library passed.
+- Local evidence: `.build/acceptance/automation-probe.MnCyz8x9/`.
+  This directory includes the xcresult, original attachments and both exit
+  statuses; it is ignored by Git.
+
+## Real host lifecycle tests
+
+On a dedicated booted Simulator, install the independently built Fixture and
+opt in to the real host test. Specify a new evidence directory:
+
+```sh
+bash Tests/SimulatorFixture/build.sh
+xcrun simctl install "$UDID" .build/simulator-fixture/RoamerTestApp.app
+mkdir -p .build/acceptance
+ROAMER_AUTOMATION_REAL_DEVICE="$UDID" \
+ROAMER_AUTOMATION_REAL_OUTPUT="$PWD/.build/acceptance/host-test-$(date +%Y%m%d-%H%M%S)" \
+  swift test --filter RoamerHostIntegrationTests
+```
+
+This test changes camera pose and restarts only the Fixture on the explicitly
+selected device. It skips by default. Do not run it in a device used by someone
+else. Preserve and inspect screenshots and logs.
+
+Observed on visionOS 27.2 (2026-12-09): the full opt-in test passed in
+148.734 seconds. It verified normal automatic restoration, concurrent CLI
+handoff rejection, a throwing body, peer disconnect, SIGTERM, Swift task
+cancellation, the actual 120-second host idle deadline, and replacement App
+PID at scope exit. After each case the device lock was available and no
+camera override remained. Host exit statuses and socket cleanup matched the
+expected outcome. The three normal-path PNGs were visually reviewed; the
+Fixture oracle was identical before and after camera changes. Local evidence:
+`.build/acceptance/automation-host-20261209-152912/`.
+
+The regular suite completed with 193 tests (192 passed, one opt-in real test
+skipped, no failures); the real test was run separately as above. The Release
+build and CLI root help, version, and test-session help passed.
+
 ## Limits
 
-This proves the cross-environment feasibility gate only. Session ownership
-against concurrent CLI writers, pre-existing camera overrides, invalid or
-replaced boot/PID, peer termination, signal interruption, timeout, screenshot
-render synchronization, partial results, production API packaging and
-recording are not yet accepted. The host currently uses the existing
-operation-level input locks, not a session-wide lease. It attempts handoff
-on failure but cannot guarantee recovery after abrupt host termination.
-The experiment uses JSON framing with an encoded PNG and bounded frame
-size; this is not a final media transport contract. Do not ship or depend on
-these probe types as a public API.
-
-The two test viewpoints are calibrated to the observed HappyPianist stage;
-they are not general-purpose camera presets. The scene is the consumer's
-static preview and does not prove completed performer motion or recording.
+The test viewpoints are calibrated to the pinned HappyPianist stage, not
+universal presets. The isolated consumer's static preview does not prove
+completed performer motion or recording. This is not a migration of the live
+HappyPianist repository or a released package. Actual rendered-frame readiness
+is not guaranteed by the pose acknowledgement. Boot replacement is covered
+by state-store and identity tests, not by a real reboot during a session;
+that requires separate permission to interrupt a dedicated device. The
+custom device-set path is checked by the existing inventory/identity tests,
+but has not been exercised by a real external XCUITest; provision a separate
+27.2 set for that check. Pre-existing and uncertain override rejection is
+covered at the state-store boundary; deliberate takeover of another user's
+camera was not tested. A real manual camera move during a scope, abrupt host
+SIGKILL, different supported runtimes, and the full boundary/combination
+matrix remain unverified. These limits do not invalidate the observed P0
+camera workflow on 27.2, but do limit broader acceptance. Recording, spatial
+input and scene/AX inspection are not yet exposed by the library.

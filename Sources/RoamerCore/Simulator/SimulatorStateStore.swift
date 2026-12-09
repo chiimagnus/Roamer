@@ -21,16 +21,22 @@ struct SimulatorStateStore: Sendable {
     }
 
     func loadHeadPose(udid: String, bootIdentifier: String, nativePose: HeadPose) throws -> HeadPose {
+        try activeHeadPose(udid: udid, bootIdentifier: bootIdentifier, nativePose: nativePose) ?? nativePose
+    }
+
+    /// Ownership is distinct from pose equality: an override may have exactly
+    /// the same transform as the native camera.
+    func activeHeadPose(udid: String, bootIdentifier: String, nativePose: HeadPose) throws -> HeadPose? {
         let url = stateURL(for: udid)
         guard FileManager.default.fileExists(atPath: url.path) else {
-            return nativePose
+            return nil
         }
 
         let data = try Data(contentsOf: url)
         let state = try JSONDecoder().decode(StoredSimulatorState.self, from: data)
         guard state.bootIdentifier == bootIdentifier else {
             try clearHeadPose(udid: udid)
-            return nativePose
+            return nil
         }
         guard let reference = state.nativePoseAtOverride, let override = state.headPose else {
             throw RoamerError.message("Stored pose is uncertain or has no native reference. Run roamer handoff to restore native camera control, or explicitly set a new pose.")
@@ -39,7 +45,7 @@ struct SimulatorStateStore: Sendable {
         // old override so returning to an earlier camera angle cannot revive it.
         guard reference == nativePose else {
             try clearHeadPose(udid: udid)
-            return nativePose
+            return nil
         }
         return override
     }

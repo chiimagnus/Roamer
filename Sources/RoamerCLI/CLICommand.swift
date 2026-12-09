@@ -5,6 +5,7 @@ import RoamerCore
 enum CLICommand: String, CaseIterable {
     case devices, status, launch, wait, terminate, reboot
     case screenshot, observe, press, scene
+    case testSession = "test-session"
     case home, pose, handoff, crown, indicator, key, type, gaze, click
     case longPress = "long-press"
     case doubleClick = "double-click"
@@ -240,6 +241,24 @@ enum CLICommand: String, CaseIterable {
               Interrupts the entire Simulator, not just one app. Use only when
               authorized. The device UDID stays the same but boot identity changes;
               previously observed nodes and saved head pose are no longer current.
+            """)
+        case .testSession:
+            .init(summary: "Serve one local Swift automation test session",
+                  arguments: "<bundle-id> <socket-path>", body: """
+            Arguments:
+              <bundle-id>    Running target App, bound to its actual PID.
+              <socket-path>  New absolute Unix socket path in a private (0700) directory.
+
+            Notes:
+              Requires global --device <udid>. Supports --device-set.
+              Use the matching RoamerAutomation Swift product in the test target only.
+              Pass TEST_RUNNER_ROAMER_SESSION_SOCKET=<socket-path> to xcodebuild.
+              One same-user connection; binds device set, UDID, boot and App PID.
+              Exits after the test scope, interruption, disconnect or timeout.
+              Rejects existing camera overrides and concurrent Roamer input.
+              The test camera scope preserves gaze target visibility.
+              No host UI interaction, arbitrary command execution or network listener.
+              See docs/testing.md for the integration and verification contract.
             """)
         case .screenshot:
             .init(summary: "Capture the entire Simulator display", arguments: "[path]", body: """

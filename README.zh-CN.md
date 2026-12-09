@@ -109,6 +109,12 @@ roamer record 10 /tmp/roamer-recording
 通过 Simulator 原生帧通知和硬件编码，将视频及 Simulator-only 音频实时写入一个同步 MOV。
 画质参数、录制产物与正常提前结束的用法见 `roamer record --help`。
 
+## XCUITest 集成
+
+当前源码提供仅供测试目标链接的 `RoamerAutomation` SwiftPM Library，
+通过单次本地宿主进程直接在测试中控制相机、截图与交还。
+详见[可编程自动化](docs/features/automation.md)。
+
 ## 发现命令
 
 使用实际执行版本自带的帮助查看当前能力、语法、示例、输出契约与副作用：
@@ -126,6 +132,7 @@ roamer help record
 
 ## 使用指南
 
+- [可编程自动化](docs/features/automation.md)
 - [App 生命周期与截图](docs/features/simulator-control.md)
 - [空间输入](docs/features/spatial-input.md)和[键盘输入](docs/features/keyboard-input.md)
 - [Accessibility 检查](docs/features/accessibility.md)、

@@ -295,25 +295,140 @@ package struct SimulatorService: Sendable {
 
     private func applyHeadPose(_ requestedPose: HeadPose?, for device: SimulatorDevice) throws {
         try withInputLock(for: device) {
-            let runtime = try PrivateRuntime()
-            let bound = try runtime.resolveDevice(device)
-            let nativePose = try runtime.nativeHeadPose(device: bound)
-            let input = try SimulatorHIDController(device: device)
-            try device.verifyBoot()
-            // A failed HID completion can still have delivered its event. Do
-            // not leave a previous pose marked valid if delivery is uncertain.
-            try stateStore.markHeadPoseUncertain(udid: device.stateKey, bootIdentifier: device.bootIdentifier)
-            try input.setHeadPose(requestedPose ?? nativePose, showNativeIndicator: requestedPose != nil)
-            try device.verifyBoot()
-            guard try runtime.nativeHeadPose(device: bound) == nativePose else {
-                throw RoamerError.message("Native camera moved during the pose operation; input state is uncertain. Run roamer handoff when native camera control is idle.")
+            _ = try applyHeadPoseUnderLock(requestedPose, for: device, showNativeIndicator: requestedPose != nil)
+        }
+    }
+
+    /// Shared pose transaction. The caller must already own the device input lock.
+    @discardableResult
+    private func applyHeadPoseUnderLock(
+        _ requestedPose: HeadPose?,
+        for device: SimulatorDevice,
+        showNativeIndicator: Bool,
+        beforeDelivery: () -> Void = {}
+    ) throws -> HeadPose {
+        let runtime = try PrivateRuntime()
+        let bound = try runtime.resolveDevice(device)
+        let nativePose = try runtime.nativeHeadPose(device: bound)
+        let input = try SimulatorHIDController(device: device)
+        try device.verifyBoot()
+        // A failed HID completion can still have delivered its event.
+        try stateStore.markHeadPoseUncertain(udid: device.stateKey, bootIdentifier: device.bootIdentifier)
+        beforeDelivery()
+        try input.setHeadPose(requestedPose ?? nativePose, showNativeIndicator: showNativeIndicator)
+        try device.verifyBoot()
+        guard try runtime.nativeHeadPose(device: bound) == nativePose else {
+            throw RoamerError.message("Native camera moved during the pose operation; input state is uncertain. Run roamer handoff when native camera control is idle.")
+        }
+        try device.verifyBoot()
+        if let requestedPose {
+            try stateStore.saveHeadPose(requestedPose, nativePose: nativePose, udid: device.stateKey, bootIdentifier: device.bootIdentifier)
+        } else {
+            try stateStore.clearHeadPose(udid: device.stateKey)
+        }
+        return nativePose
+    }
+
+    /// A test owns the same device lock as CLI input for its entire camera scope.
+    /// Do not take over a pre-existing or uncertain override.
+    package func withCameraSession<T>(
+        for device: SimulatorDevice,
+        bundleID: String,
+        _ operation: (CameraSession) throws -> T
+    ) throws -> T {
+        try withInputLock(for: device) {
+            let nativePose = try nativeHeadPose(for: device)
+            guard try stateStore.activeHeadPose(
+                udid: device.stateKey, bootIdentifier: device.bootIdentifier, nativePose: nativePose
+            ) == nil else {
+                throw RoamerError.message("An existing camera override owns this Simulator; handoff explicitly before starting a test session.")
             }
-            try device.verifyBoot()
-            if let requestedPose {
-                try stateStore.saveHeadPose(requestedPose, nativePose: nativePose, udid: device.stateKey, bootIdentifier: device.bootIdentifier)
-            } else {
-                try stateStore.clearHeadPose(udid: device.stateKey)
+            let pid = try runningPID(bundleID, on: device, deadline: .now() + 10)
+            let session = CameraSession(service: self, device: device, bundleID: bundleID, pid: pid)
+            let result = Result {
+                let value = try operation(session)
+                try session.verify()
+                return value
             }
+            do { try session.close() }
+            catch {
+                if case let .failure(original) = result {
+                    throw RoamerError.message("\(original); camera recovery failed: \(error)")
+                }
+                throw error
+            }
+            return try result.get()
+        }
+    }
+
+    package final class CameraSession {
+        private let service: SimulatorService
+        private let device: SimulatorDevice
+        private let bundleID: String
+        package let pid: Int32
+        private var ownsPose = false
+        private var nativeReference: HeadPose?
+        private var closed = false
+
+        fileprivate init(service: SimulatorService, device: SimulatorDevice, bundleID: String, pid: Int32) {
+            self.service = service
+            self.device = device
+            self.bundleID = bundleID
+            self.pid = pid
+        }
+
+        fileprivate func verify() throws {
+            guard !closed else { throw RoamerError.message("Camera session is closed") }
+            try device.verifyBoot()
+            guard try service.runningPID(bundleID, on: device, deadline: .now() + 10) == pid else {
+                throw RoamerError.message("App PID changed during camera session")
+            }
+        }
+
+        private func verifyPose() throws {
+            if let nativeReference, try service.nativeHeadPose(for: device) != nativeReference {
+                throw RoamerError.message("Native camera moved during the test; the override is no longer valid")
+            }
+        }
+
+        package func setHeadPose(_ pose: HeadPose) throws {
+            try verify()
+            try verifyPose()
+            nativeReference = try service.applyHeadPoseUnderLock(
+                pose, for: device, showNativeIndicator: false
+            ) {
+                ownsPose = true
+            }
+            try verify()
+        }
+
+        package func screenshot(_ path: String) throws {
+            try verify()
+            try verifyPose()
+            try service.screenshot(path, from: device, deadline: .now() + 20)
+            try verify()
+            try verifyPose()
+        }
+
+        package func handoff() throws {
+            try verify()
+            try restore()
+            try verify()
+        }
+
+        private func restore() throws {
+            guard ownsPose else { return }
+            // Camera is device-global. Recover even if the original App exited,
+            // but never deliver into a replacement boot.
+            try device.verifyBoot()
+            try service.applyHeadPoseUnderLock(nil, for: device, showNativeIndicator: false)
+            ownsPose = false
+            nativeReference = nil
+        }
+
+        fileprivate func close() throws {
+            defer { closed = true }
+            try restore()
         }
     }
 
@@ -324,7 +439,7 @@ package struct SimulatorService: Sendable {
         return pose
     }
 
-    package func screenshot(_ path: String, from device: SimulatorDevice) throws {
-        _ = try device.runSimctl("io", ["screenshot", path])
+    package func screenshot(_ path: String, from device: SimulatorDevice, deadline: DispatchTime? = nil) throws {
+        _ = try device.runSimctl("io", ["screenshot", path], deadline: deadline)
     }
 }

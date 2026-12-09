@@ -118,6 +118,12 @@ Roamer uses native frame notifications and hardware encoding to write one
 synchronized MOV with Simulator-only audio. See `roamer record --help` for
 quality options, recording outputs, and normal early completion.
 
+## XCUITest integration
+
+The current source exposes a test-only `RoamerAutomation` SwiftPM product
+for scoped camera and screenshot calls through a finite local host.
+See [programmable automation](docs/features/automation.md).
+
 ## Discover commands
 
 Use the help shipped with the selected executable for current capabilities,
@@ -136,6 +142,7 @@ advertised by the installed version; older releases may have only root help.
 
 ## Guides
 
+- [Programmable automation](docs/features/automation.md)
 - [App lifecycle and screenshots](docs/features/simulator-control.md)
 - [Spatial input](docs/features/spatial-input.md) and
   [keyboard input](docs/features/keyboard-input.md)

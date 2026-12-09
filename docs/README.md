@@ -33,6 +33,7 @@ defines command discovery and the boundary between help, guides, and Skill.
 
 | Document | User capability | Update when |
 | --- | --- | --- |
+| [Programmable automation](features/automation.md) | Swift test scopes, camera, screenshots | Client/host protocol, ownership, public API, or integration changes |
 | [Simulator control](features/simulator-control.md) | Select a Simulator, launch or terminate Apps, reboot, take screenshots | Device, PID, boot, or display semantics change |
 | [Spatial input](features/spatial-input.md) | Gaze, gestures, head pose, handoff, Crown, gaze indicator | Projection, trajectories, camera control, or platform messages change |
 | [Keyboard input](features/keyboard-input.md) | Key/type, modifiers, input mode, release | Key codes, characters, or focus semantics change |

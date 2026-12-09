@@ -1,0 +1,184 @@
+import Foundation
+import Synchronization
+import XCTest
+@testable import RoamerAutomation
+
+final class RoamerAutomationTests: XCTestCase {
+    private static let device = UUID(uuidString: "C27F01F5-5D94-41CE-8244-1CE858703B72")!
+    private static let bundle = "com.example.AutomationFixture"
+    private static let dataPath = "/fixture/simulator/data"
+    private static let pose = RoamerPose(x: -1, y: 0.5, z: 0, yawDegrees: -19, pitchDegrees: -7)
+
+    private enum Expected: Error { case body, cancelled }
+
+    private func withPath(_ operation: (String) throws -> Void) throws {
+        // Darwin sockaddr_un paths have a short fixed limit.
+        let directory = "/tmp/roamer-test-" + UUID().uuidString
+        try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: false,
+                                                attributes: [.posixPermissions: 0o700])
+        defer { try? FileManager.default.removeItem(atPath: directory) }
+        try operation(directory + "/socket")
+    }
+
+    private func withHost(
+        _ serve: @escaping @Sendable (SessionSocket) throws -> Void,
+        client: (String) throws -> Void
+    ) throws {
+        try withPath { path in
+            let ready = DispatchSemaphore(value: 0)
+            let done = DispatchSemaphore(value: 0)
+            let failure = Mutex<String?>(nil)
+            DispatchQueue.global().async {
+                defer { done.signal() }
+                do {
+                    let listener = try SessionSocket.listen(path: path)
+                    ready.signal()
+                    let peer = try listener.accept(deadline: .now() + 5, check: {})
+                    try peer.verifySameUser()
+                    try serve(peer)
+                } catch {
+                    failure.withLock { $0 = String(describing: error) }
+                    ready.signal()
+                }
+            }
+            XCTAssertEqual(ready.wait(timeout: .now() + 5), .success)
+            let result = Result { try client(path) }
+            XCTAssertEqual(done.wait(timeout: .now() + 10), .success)
+            XCTAssertNil(failure.withLock { $0 })
+            try result.get()
+        }
+    }
+
+    private static func bind(_ peer: SessionSocket, identity: RoamerSessionIdentity? = nil) throws {
+        guard case let .bind(version, device, dataPath, bundleID) = try peer.receiveRequest(deadline: .now() + 5, check: {}) else {
+            return XCTFail("Expected bind")
+        }
+        XCTAssertEqual(version, SessionWire.version)
+        XCTAssertEqual(device, Self.device)
+        XCTAssertEqual(dataPath, Self.dataPath)
+        XCTAssertEqual(bundleID, Self.bundle)
+        try peer.send(.bound(identity ?? .init(deviceUDID: device, bundleID: bundleID, pid: 123)),
+                      deadline: .now() + 5, check: {})
+    }
+
+    private func session<T>(_ path: String, _ body: (RoamerSession) throws -> T) throws -> T {
+        try RoamerSession.withSession(socketPath: path, device: Self.device, dataPath: Self.dataPath,
+                                     appBundleID: Self.bundle, body)
+    }
+
+    func testTypedSequenceAndBinaryScreenshot() throws {
+        let png = Data(repeating: 0xA5, count: 2 * 1024 * 1024)
+        try withHost({ peer in
+            try Self.bind(peer)
+            guard case let .pose(pose) = try peer.receiveRequest(deadline: .now() + 5, check: {}) else {
+                return XCTFail("Expected pose")
+            }
+            XCTAssertEqual(pose, Self.pose)
+            try peer.send(.ok, deadline: .now() + 5, check: {})
+            guard case .screenshot = try peer.receiveRequest(deadline: .now() + 5, check: {}) else {
+                return XCTFail("Expected screenshot")
+            }
+            try peer.send(.png, deadline: .now() + 5, check: {})
+            try peer.sendPNG(png, deadline: .now() + 5, check: {})
+            guard case .handoff = try peer.receiveRequest(deadline: .now() + 5, check: {}) else {
+                return XCTFail("Expected handoff")
+            }
+            try peer.send(.ok, deadline: .now() + 5, check: {})
+            guard case .finish = try peer.receiveRequest(deadline: .now() + 5, check: {}) else {
+                return XCTFail("Expected finish")
+            }
+            try peer.send(.ok, deadline: .now() + 5, check: {})
+        }, client: { path in
+            var escaped: RoamerSession?
+            try session(path) { session in
+                escaped = session
+                XCTAssertEqual(session.identity.pid, 123)
+                try session.setHeadPose(Self.pose)
+                XCTAssertEqual(try session.captureScreenshot(), png)
+                try session.handoff()
+            }
+            XCTAssertThrowsError(try XCTUnwrap(escaped).captureScreenshot())
+        })
+    }
+
+    func testBodyErrorStillFinishesScope() throws {
+        try withHost({ peer in
+            try Self.bind(peer)
+            guard case .finish = try peer.receiveRequest(deadline: .now() + 5, check: {}) else {
+                return XCTFail("Scope must finish after caller error")
+            }
+            try peer.send(.ok, deadline: .now() + 5, check: {})
+        }, client: { path in
+            XCTAssertThrowsError(try session(path) { _ in throw Expected.body }) { error in
+                XCTAssertTrue(error is Expected)
+            }
+        })
+    }
+
+    func testCleanupFailurePreservesOriginalError() throws {
+        try withHost({ peer in
+            try Self.bind(peer)
+            guard case .finish = try peer.receiveRequest(deadline: .now() + 5, check: {}) else {
+                return XCTFail("Expected finish")
+            }
+            try peer.send(.failure("native recovery failed"), deadline: .now() + 5, check: {})
+        }, client: { path in
+            XCTAssertThrowsError(try session(path) { _ in throw Expected.body }) { error in
+                guard case let RoamerAutomationError.recovery(original, cleanup) = error else {
+                    return XCTFail("Unexpected error: \(error)")
+                }
+                XCTAssertTrue(original.contains("body"))
+                XCTAssertTrue(cleanup.contains("native recovery failed"))
+            }
+        })
+    }
+
+    func testRemoteFailureClosesConnectionAndNeverReplays() throws {
+        try withHost({ peer in
+            try Self.bind(peer)
+            guard case .pose = try peer.receiveRequest(deadline: .now() + 5, check: {}) else {
+                return XCTFail("Expected pose")
+            }
+            try peer.send(.failure("target PID changed"), deadline: .now() + 5, check: {})
+            XCTAssertThrowsError(try peer.receiveRequest(deadline: .now() + 2, check: {})) { error in
+                XCTAssertTrue(String(describing: error).contains("disconnected"))
+            }
+        }, client: { path in
+            XCTAssertThrowsError(try session(path) { session in
+                XCTAssertThrowsError(try session.setHeadPose(Self.pose)) { error in
+                    XCTAssertTrue(String(describing: error).contains("target PID changed"))
+                }
+                XCTAssertThrowsError(try session.setHeadPose(Self.pose)) { error in
+                    XCTAssertTrue(String(describing: error).contains("closed"))
+                }
+                // Swallowing the operation failure cannot make the scope succeed.
+            })
+        })
+    }
+
+    func testWrongIdentityNeverEntersBody() throws {
+        try withHost({ peer in
+            try Self.bind(peer, identity: .init(deviceUDID: UUID(), bundleID: Self.bundle, pid: 123))
+            XCTAssertThrowsError(try peer.receiveRequest(deadline: .now() + 2, check: {}))
+        }, client: { path in
+            XCTAssertThrowsError(try session(path) { _ in XCTFail("Wrong identity accepted") })
+        })
+    }
+
+    func testTransportTimeoutCancellationAndMissingHost() throws {
+        try withPath { path in
+            XCTAssertThrowsError(try session(path) { _ in XCTFail("Missing host accepted") })
+            let listener = try SessionSocket.listen(path: path)
+            XCTAssertThrowsError(try listener.accept(deadline: .now() + .milliseconds(20), check: {})) {
+                XCTAssertTrue(String(describing: $0).contains("deadline"))
+            }
+            XCTAssertThrowsError(try listener.accept(deadline: .now() + 5, check: { throw Expected.cancelled })) {
+                XCTAssertTrue($0 is Expected)
+            }
+            let client = try SessionSocket.connect(path: path, deadline: .now() + 1, check: {})
+            let peer = try listener.accept(deadline: .now() + 1, check: {})
+            XCTAssertThrowsError(try client.sendPNG(Data(), deadline: .now() + 1, check: {}))
+            XCTAssertThrowsError(try peer.receiveReply(deadline: .now() + .milliseconds(20), check: {}))
+        }
+    }
+}

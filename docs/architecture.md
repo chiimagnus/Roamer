@@ -21,7 +21,8 @@ See the [CLI design standard](standards.md#cli-help-and-versioned-contracts).
 
 | Owner | Responsibilities | Does not own |
 | --- | --- | --- |
-| `RoamerCLI` | Syntax, argument boundaries, dispatch, and exit feedback | Private Simulator protocols or state restoration |
+| `RoamerCLI` | Syntax, argument boundaries, dispatch, exit feedback, finite test host | Private Simulator protocols or state restoration |
+| `RoamerAutomation` | Test-only Swift API and local typed transport | Private runtime, production App integration, or device discovery |
 | `RoamerCore/Simulator` | Device/PID binding, AX, scene, audio, record, output files | CLI help or host UI automation |
 | `RoamerCore/Input` | Head pose, projection, gesture and keyboard trajectories, HID | C ABI layouts or cross-boot device selection |
 | `RoamerCore/Runtime` | Private Xcode/Simulator objects, native synchronization, attach, restoration | A second set of product decisions unrelated to commands |
@@ -59,6 +60,10 @@ belong to the current operation and are not persisted in shared state.
 
 ## From command to effect
 
+- **Test automation:** UI test → `RoamerAutomation` → local `test-session`
+  host → shared `SimulatorService` camera scope. The scope owns the same
+  device input lock as CLI writers, and binds the App PID for its lifetime.
+  See [programmable automation](features/automation.md).
 - **Device and input:** CLI → SimulatorService/Input → `simctl` or Simulator
   HID → target Simulator/App. Coordinate-based input uses original Simulator
   screenshot pixels only.

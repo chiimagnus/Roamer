@@ -33,3 +33,11 @@ Native calls, automation, and Fixture evidence may involve Apple's private
 formats and internal symbols. Preserve original copyright, licenses, and
 attribution when adding upstream source, assets, or generated resources.
 Do not overwrite third-party license text while editing documentation.
+
+## Test automation consumers
+
+The `RoamerAutomation` SwiftPM product is distributed under the same
+AGPL-3.0 license as this repository. Linking it only to a test target is an
+architectural boundary, not a license exception. External consumers should
+review the applicable license obligations for their combined test software
+and distribution before adopting it. No production App dependency is needed.
