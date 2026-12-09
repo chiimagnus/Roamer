@@ -23,7 +23,10 @@ struct AudioFeedbackView: View {
             }
         }
         .padding(50)
-        .onAppear { tone.record() }
+        .onAppear {
+            tone.record()
+            if ProcessInfo.processInfo.arguments.contains("--recording-tone") { tone.start() }
+        }
         .onDisappear { tone.stop() }
     }
 }

@@ -126,6 +126,38 @@ public final class RoamerSession {
         }
     }
 
+    /// Start one bounded native A/V recording; returns only after the encoder,
+    /// framebuffer and first actual PCM sample are ready. XCTest can continue
+    /// interacting with the App while the host records. The host must have an
+    /// explicit recording artifact directory.
+    public func startRecording(durationSeconds: Double, options: RoamerRecordingOptions = .init()) throws {
+        try complete(.startRecording(durationSeconds: durationSeconds, options: options),
+                     timeoutSeconds: 105, check: Task.checkCancellation)
+    }
+
+    /// Collect the recording after its requested PCM duration.
+    public func waitForRecording(timeoutSeconds: Int = 300) throws -> RoamerRecordingReceipt {
+        try endRecording(early: false, timeoutSeconds: timeoutSeconds)
+    }
+
+    /// Request normal completion at the actual captured sample boundary.
+    public func finishRecording(timeoutSeconds: Int = 60) throws -> RoamerRecordingReceipt {
+        try endRecording(early: true, timeoutSeconds: timeoutSeconds)
+    }
+
+    private func endRecording(early: Bool, timeoutSeconds: Int) throws -> RoamerRecordingReceipt {
+        guard (1...SessionWire.recordingWaitLimitSeconds).contains(timeoutSeconds) else {
+            throw RoamerAutomationError.configuration("Recording wait timeout must be 1...3600 seconds")
+        }
+        return try exchange(.endRecording(early: early, timeoutSeconds: timeoutSeconds),
+                            timeoutSeconds: timeoutSeconds + 75, check: Task.checkCancellation) { _, reply, _ in
+            guard case let .recorded(receipt) = reply else {
+                throw RoamerAutomationError.protocolViolation("Expected completed recording")
+            }
+            return receipt
+        }
+    }
+
     /// Explicitly restore native camera control. The test still owns the Roamer
     /// input lease until the enclosing withSession scope exits.
     public func handoff() throws {
@@ -135,21 +167,21 @@ public final class RoamerSession {
     private func finish() throws {
         defer { socket = nil }
         // Cleanup must run even when the caller's Swift task is cancelled.
-        try complete(.finish, check: {})
+        try complete(.finish, timeoutSeconds: 90, check: {})
     }
 
-    private func complete(_ request: SessionRequest, check: () throws -> Void) throws {
-        try exchange(request, check: check) { _, reply, _ in
+    private func complete(_ request: SessionRequest, timeoutSeconds: Int = 60, check: () throws -> Void) throws {
+        try exchange(request, timeoutSeconds: timeoutSeconds, check: check) { _, reply, _ in
             guard case .ok = reply else { throw RoamerAutomationError.protocolViolation("Expected completion") }
         }
     }
 
     private func exchange<T>(
-        _ request: SessionRequest, check: () throws -> Void,
+        _ request: SessionRequest, timeoutSeconds: Int = 60, check: () throws -> Void,
         _ decode: (SessionSocket, SessionReply, DispatchTime) throws -> T
     ) throws -> T {
         guard let socket else { throw RoamerAutomationError.protocolViolation("Session is closed; do not replay uncertain input") }
-        let deadline = DispatchTime.now() + .seconds(60)
+        let deadline = DispatchTime.now() + .seconds(timeoutSeconds)
         do {
             try socket.send(request, deadline: deadline, check: check)
             let reply = try socket.receiveReply(deadline: deadline, check: check)

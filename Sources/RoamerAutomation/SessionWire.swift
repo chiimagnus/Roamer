@@ -2,7 +2,8 @@ import Darwin
 import Foundation
 
 package enum SessionWire {
-    package static let version = 1
+    package static let version = 2
+    package static let recordingWaitLimitSeconds = 3600
     static let maxControlFrame = 64 * 1024
     static let maxPNGFrame = 64 * 1024 * 1024
 }
@@ -11,6 +12,8 @@ package enum SessionRequest: Codable {
     case bind(version: Int, device: UUID, dataPath: String, bundleID: String)
     case pose(RoamerPose)
     case screenshot
+    case startRecording(durationSeconds: Double, options: RoamerRecordingOptions)
+    case endRecording(early: Bool, timeoutSeconds: Int)
     case handoff
     case finish
 }
@@ -19,6 +22,7 @@ package enum SessionReply: Codable {
     case bound(RoamerSessionIdentity)
     case ok
     case png
+    case recorded(RoamerRecordingReceipt)
     case failure(String)
 }
 
@@ -95,6 +99,19 @@ package final class SessionSocket {
         guard uid == geteuid() else { throw RoamerAutomationError.configuration("The peer is not the host user") }
     }
     #endif
+
+    /// During a long request the serial client must be waiting for our reply.
+    /// Peek without consuming data so a vanished or pipelining peer fails the
+    /// operation promptly, rather than leaving an abandoned recorder active.
+    package func checkPeerAwaitingReply() throws {
+        var byte: UInt8 = 0
+        let count = recv(fd, &byte, 1, MSG_PEEK)
+        if count == 0 { throw RoamerAutomationError.transport("Peer disconnected") }
+        if count > 0 { throw RoamerAutomationError.protocolViolation("Unexpected request before reply") }
+        if errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR {
+            throw Self.systemError("peek")
+        }
+    }
 
     package func send(_ value: SessionRequest, deadline: DispatchTime, check: () throws -> Void) throws {
         try sendFrame(JSONEncoder().encode(value), limit: SessionWire.maxControlFrame, deadline: deadline, check: check)

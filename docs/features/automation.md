@@ -2,7 +2,7 @@
 
 `RoamerAutomation` is a SwiftPM library for a visionOS Simulator test target.
 It communicates with the matching macOS `roamer test-session` process.
-The camera and screenshot operations use the existing RoamerCore backend.
+Camera, screenshot, and audiovisual recording operations use the existing RoamerCore backend.
 
 ## Invariants
 
@@ -68,11 +68,45 @@ The serial, synchronous session is valid only inside its scope; do not use
 it concurrently or retain it after the scope ends. Explicit handoff restores
 the camera but does not release the lock until scope exit.
 
+## Recording from a test
+
+Pass a new host-side artifact root as the optional third positional argument to
+`roamer test-session <bundle-id> <socket-path> [recording-directory]`.
+Use the same host and library revision. Do not enable XCUITest's automatic
+screen recording in the Roamer-specific scheme: on the tested Mac and Simulator,
+concurrent recording was associated with native encoder failure. Select
+screenshots instead; keep explicit XCTest attachments.
+
+```swift
+try session.startRecording(durationSeconds: 8, options: .init(
+    maximumWidth: 1920, maximumHeight: 1080,
+    framesPerSecond: 30, averageBitRate: 6_000_000, codec: .h264
+))
+// Actual audio and framebuffer capture are ready. Interleave test actions here.
+let recording = try session.waitForRecording(timeoutSeconds: 45)
+let attachment = XCTAttachment(data: recording.manifestData,
+                               uniformTypeIdentifier: "public.json")
+attachment.name = recording.movieRelativePath
+attachment.lifetime = .keepAlways
+add(attachment)
+```
+
+`finishRecording(timeoutSeconds:)` requests early completion. Collect the one
+active recording before starting another or leaving the scope. The host assigns
+a unique directory under the specified root and returns its relative movie path,
+actual duration, and the canonical `recording.json` bytes; media stays on the host.
+A successful start is a readiness boundary, not a frame-exact App playback clock.
+Correlate the captured PCM with a known source for comparisons across takes.
+Use a bounded wait long enough for the intended take and finalization.
+Uncollected recording, disconnection, timeout, and cooperative signals cancel the
+owned recorder, preserve failure receipts, and restore the camera scope.
+
 ## Failure and recovery
 
 The host waits up to 240 seconds for one peer, 30 seconds for its binding
-request, and 120 seconds for each next request. The client bounds each
-exchange to 60 seconds. Control frames are bounded JSON and screenshot
+request, and 120 seconds for each next request. The client bounds ordinary
+exchanges to 60 seconds; recording exchanges allow additional bounded time for
+readiness, collection, and cleanup. Control frames are bounded JSON and screenshot
 payloads are separately framed binary PNG data (up to 64 MiB).
 The protocol is internal and version-checked.
 
@@ -93,6 +127,6 @@ if an override remains, verify the device and ownership before explicit
 
 See [Testing](../testing.md) and the
 [consumer acceptance record](../../Tests/AutomationProbe/README.md).
-The current public surface is camera pose, screenshot, and handoff;
-recording, AX, scene inspection, and gestures are not yet exposed by the
-library. Use the existing CLI for capabilities outside the test scope.
+The current public surface is camera pose, screenshot, recording, and handoff.
+AX, scene inspection, and gestures are not yet exposed by the library.
+Use the existing CLI for capabilities outside the test scope.

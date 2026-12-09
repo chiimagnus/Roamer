@@ -25,6 +25,7 @@ final class RoamerHostIntegrationTests: XCTestCase {
 
     private func withHost(
         name: String, device: SimulatorDevice, output: URL, succeeds: Bool,
+        recordingRoot: URL? = nil,
         _ body: (String, Process) throws -> Void
     ) throws {
         let directory = URL(fileURLWithPath: "/tmp/roamer-real-" + UUID().uuidString)
@@ -37,14 +38,17 @@ final class RoamerHostIntegrationTests: XCTestCase {
         defer { try? handle.close() }
         let host = Process()
         host.executableURL = binary
-        host.arguments = ["--device", device.udid, "test-session", bundleID, path]
+        var arguments = ["--device", device.udid, "test-session", bundleID, path]
+        if let recordingRoot { arguments.append(recordingRoot.path) }
+        host.arguments = arguments
+        let cleanupTimeout = recordingRoot == nil ? 30 : 75
         host.standardOutput = handle
         host.standardError = handle
         try host.run()
         defer {
             if host.isRunning {
                 host.terminate()
-                if !wait(until: .now() + 30, { !host.isRunning }) {
+                if !wait(until: .now() + .seconds(cleanupTimeout), { !host.isRunning }) {
                     XCTFail("Host failed cooperative shutdown; socket and evidence retained: \(directory.path)")
                 }
             }
@@ -56,7 +60,7 @@ final class RoamerHostIntegrationTests: XCTestCase {
             throw RoamerAutomationError.transport("Host did not listen: \(log.path)")
         }
         try body(path, host)
-        guard wait(until: .now() + 30, { !host.isRunning }) else {
+        guard wait(until: .now() + .seconds(cleanupTimeout), { !host.isRunning }) else {
             throw RoamerAutomationError.transport("Host did not exit: \(log.path)")
         }
         XCTAssertEqual(host.terminationReason, .exit, name)
@@ -78,6 +82,145 @@ final class RoamerHostIntegrationTests: XCTestCase {
             throw RoamerError.message("Camera override still present; stop instead of taking over")
         }
         try service.withInputLock(for: device) {}
+    }
+
+    func testRealRecordingLifecycle() throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard let rawUDID = environment["ROAMER_AUTOMATION_REAL_DEVICE"] else {
+            throw XCTSkip("Requires explicit dedicated test Simulator and installed Fixture")
+        }
+        let udid = try XCTUnwrap(UUID(uuidString: rawUDID))
+        let root = URL(fileURLWithPath: try XCTUnwrap(environment["ROAMER_AUTOMATION_REAL_OUTPUT"]))
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let output = try NewOutputDirectory.create(path: root.appendingPathComponent("recording-lifecycle").path)
+        let service = SimulatorService(udid: udid)
+        let device = try service.bootedAVP()
+        try assertRestored(service, device)
+
+        let container = try device.runSimctl("get_app_container", [bundleID, "data"],
+                                              deadline: .now() + 10).stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+        let oracle = URL(fileURLWithPath: container).appendingPathComponent("Documents/audio.json")
+        func audioOracle() -> [String: Any]? {
+            guard let data = try? Data(contentsOf: oracle) else { return nil }
+            return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        }
+        let oldSession = audioOracle()?["session"] as? String
+        if (try? service.runningPID(bundleID, on: device, deadline: .now() + 10)) != nil {
+            try service.terminate(bundleID, on: device)
+        }
+        // The recording test needs an independent real audio source, not AX.
+        // Launch only the dedicated Fixture in its audio test mode.
+        _ = try device.runSimctl("launch", [bundleID, "--recording-tone"])
+        defer { try? service.terminate(bundleID, on: device) }
+        guard wait(until: .now() + 20, {
+            let state = audioOracle()
+            guard let current = state?["session"] as? String else { return false }
+            return current != oldSession && state?["playing"] as? Bool == true
+        }) else { throw RoamerError.message("Fixture did not start its actual tone") }
+        let route = try SimulatorAudioStatus.current(simulator: service)
+        let options = RoamerRecordingOptions(maximumWidth: 1280, maximumHeight: 720,
+                                             framesPerSecond: 24, codec: .h264, keepRaw: true)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        func manifest(_ path: URL) throws -> SimulatorRecording.Manifest {
+            try decoder.decode(SimulatorRecording.Manifest.self, from: Data(contentsOf: path.appendingPathComponent("recording.json")))
+        }
+        func verifyReceipt(_ receipt: RoamerRecordingReceipt, root: URL,
+                           reason: SimulatorRecording.CompletionReason) throws {
+            let directory = root.appendingPathComponent(receipt.directoryName)
+            let result = try manifest(directory)
+            XCTAssertEqual(result.state, .completed)
+            XCTAssertEqual(result.completionReason, reason)
+            XCTAssertEqual(result.finalDurationSeconds, receipt.durationSeconds)
+            XCTAssertEqual(receipt.manifestData, try Data(contentsOf: directory.appendingPathComponent("recording.json")))
+            XCTAssertTrue(FileManager.default.fileExists(atPath: root.appendingPathComponent(receipt.movieRelativePath).path))
+            let script = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+                .appendingPathComponent("SimulatorFixture/Tools/verify-audio.py")
+            let audio = try ProcessRunner.run("/usr/bin/env", ["python3", script.path,
+                directory.appendingPathComponent("audio.wav").path, "997"], deadline: .now() + 15)
+            try Data(audio.stdout.utf8).write(to: directory.appendingPathComponent("audio-verification.txt"))
+        }
+        func verifyFailure(_ directory: URL) throws {
+            let children = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+            XCTAssertEqual(children.count, 1)
+            let capture = try XCTUnwrap(children.first)
+            let result = try manifest(capture)
+            XCTAssertEqual(result.state, .failed)
+            XCTAssertNotNil(result.failure)
+            XCTAssertNil(result.finalRecordingFile)
+            XCTAssertFalse(try FileManager.default.contentsOfDirectory(atPath: capture.path).contains { $0.contains("reserve") })
+            try assertRestored(service, device)
+            let actualRoute = try SimulatorAudioStatus.current(simulator: service)
+            XCTAssertEqual(actualRoute.input, route.input)
+            XCTAssertEqual(actualRoute.output, route.output)
+        }
+
+        let normal = output.appendingPathComponent("normal")
+        try withHost(name: "normal", device: device, output: output, succeeds: true, recordingRoot: normal) { path, _ in
+            try withSession(path, device: device) { session in
+                try session.setHeadPose(pose)
+                try session.startRecording(durationSeconds: 3, options: options)
+                let fixed = try session.waitForRecording(timeoutSeconds: 45)
+                XCTAssertEqual(fixed.durationSeconds, 3, accuracy: 0.001)
+                try verifyReceipt(fixed, root: normal, reason: .durationReached)
+                try session.startRecording(durationSeconds: 20, options: options)
+                let png = try session.captureScreenshot()
+                try png.write(to: output.appendingPathComponent("during-recording.png"))
+                let early = try session.finishRecording(timeoutSeconds: 45)
+                XCTAssertGreaterThan(early.durationSeconds, 0)
+                XCTAssertLessThan(early.durationSeconds, 20)
+                try verifyReceipt(early, root: normal, reason: .requestedCompletion)
+                XCTAssertNotEqual(fixed.directoryName, early.directoryName)
+            }
+        }
+        try assertRestored(service, device)
+
+        for name in ["body-error", "timeout", "signal", "disconnect"] {
+            let captureRoot = output.appendingPathComponent(name)
+            try withHost(name: name, device: device, output: output, succeeds: false,
+                         recordingRoot: captureRoot) { path, host in
+                if name == "disconnect" {
+                    let peer = try SessionSocket.connect(path: path, deadline: .now() + 10, check: {})
+                    try peer.send(.bind(version: SessionWire.version, device: udid, dataPath: device.dataPath,
+                                        bundleID: bundleID), deadline: .now() + 10, check: {})
+                    guard case .bound = try peer.receiveReply(deadline: .now() + 10, check: {}) else {
+                        return XCTFail("Expected binding")
+                    }
+                    try peer.send(.pose(pose), deadline: .now() + 10, check: {})
+                    guard case .ok = try peer.receiveReply(deadline: .now() + 10, check: {}) else {
+                        return XCTFail("Expected pose")
+                    }
+                    try peer.send(.startRecording(durationSeconds: 30, options: options), deadline: .now() + 10, check: {})
+                    guard case .ok = try peer.receiveReply(deadline: .now() + 45, check: {}) else {
+                        return XCTFail("Expected actual recording readiness")
+                    }
+                    return
+                }
+                XCTAssertThrowsError(try withSession(path, device: device) { session in
+                    try session.setHeadPose(pose)
+                    try session.startRecording(durationSeconds: 30, options: options)
+                    switch name {
+                    case "body-error": throw Expected.body
+                    case "signal": host.terminate()
+                    default: break
+                    }
+                    _ = try session.waitForRecording(timeoutSeconds: name == "timeout" ? 1 : 45)
+                })
+            }
+            try verifyFailure(captureRoot)
+        }
+        // Demonstrate that all failure cases released enough resources for
+        // another successful recording, not merely that the host exited.
+        let recovered = output.appendingPathComponent("recovered")
+        try withHost(name: "recovered", device: device, output: output, succeeds: true,
+                     recordingRoot: recovered) { path, _ in
+            try withSession(path, device: device) { session in
+                try session.startRecording(durationSeconds: 3, options: options)
+                let receipt = try session.waitForRecording(timeoutSeconds: 45)
+                try verifyReceipt(receipt, root: recovered, reason: .durationReached)
+            }
+        }
+        try assertRestored(service, device)
     }
 
     func testRealHostOwnershipAndRecovery() throws {

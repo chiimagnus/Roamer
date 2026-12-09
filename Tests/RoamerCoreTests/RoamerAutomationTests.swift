@@ -101,6 +101,72 @@ final class RoamerAutomationTests: XCTestCase {
         })
     }
 
+    func testRecordingReadyThenInterleavedScreenshotAndCompletion() throws {
+        let options = RoamerRecordingOptions(maximumWidth: 1280, maximumHeight: 720,
+                                             framesPerSecond: 24, codec: .h264, keepRaw: true)
+        let receipt = RoamerRecordingReceipt(directoryName: UUID().uuidString,
+                                             movieFile: "recording.mov", durationSeconds: 2,
+                                             manifestData: Data("{}".utf8))
+        let png = Data(repeating: 0xA5, count: 1024)
+        try withHost({ peer in
+            try Self.bind(peer)
+            for early in [true, false] {
+                guard case let .startRecording(duration, settings) = try peer.receiveRequest(deadline: .now() + 5, check: {}) else {
+                    return XCTFail("Expected recording start")
+                }
+                XCTAssertEqual(duration, 2)
+                XCTAssertEqual(settings, options)
+                try peer.send(.ok, deadline: .now() + 5, check: {})
+                guard case .screenshot = try peer.receiveRequest(deadline: .now() + 5, check: {}) else {
+                    return XCTFail("Expected interleaved screenshot")
+                }
+                try peer.send(.png, deadline: .now() + 5, check: {})
+                try peer.sendPNG(png, deadline: .now() + 5, check: {})
+                guard case let .endRecording(requestEarly, timeout) = try peer.receiveRequest(deadline: .now() + 5, check: {}) else {
+                    return XCTFail("Expected recording completion")
+                }
+                XCTAssertEqual(requestEarly, early)
+                XCTAssertEqual(timeout, 10)
+                try peer.send(.recorded(receipt), deadline: .now() + 5, check: {})
+            }
+            guard case .finish = try peer.receiveRequest(deadline: .now() + 5, check: {}) else {
+                return XCTFail("Expected session finish")
+            }
+            try peer.send(.ok, deadline: .now() + 5, check: {})
+        }, client: { path in
+            try session(path) { session in
+                for early in [true, false] {
+                    try session.startRecording(durationSeconds: 2, options: options)
+                    XCTAssertEqual(try session.captureScreenshot(), png)
+                    let actual = try early ? session.finishRecording(timeoutSeconds: 10)
+                                           : session.waitForRecording(timeoutSeconds: 10)
+                    XCTAssertEqual(actual, receipt)
+                    XCTAssertEqual(actual.movieRelativePath, receipt.directoryName + "/recording.mov")
+                }
+            }
+        })
+    }
+
+    func testLongRequestPeerCheckDoesNotConsumeInput() throws {
+        try withPath { path in
+            let listener = try SessionSocket.listen(path: path)
+            var client: SessionSocket? = try SessionSocket.connect(path: path, deadline: .now() + 1, check: {})
+            let peer = try listener.accept(deadline: .now() + 1, check: {})
+            XCTAssertNoThrow(try peer.checkPeerAwaitingReply())
+            try XCTUnwrap(client).send(.finish, deadline: .now() + 1, check: {})
+            XCTAssertThrowsError(try peer.checkPeerAwaitingReply()) { error in
+                XCTAssertTrue(String(describing: error).contains("Unexpected request"))
+            }
+            guard case .finish = try peer.receiveRequest(deadline: .now() + 1, check: {}) else {
+                return XCTFail("Peek must not consume request")
+            }
+            client = nil
+            XCTAssertThrowsError(try peer.checkPeerAwaitingReply()) { error in
+                XCTAssertTrue(String(describing: error).contains("disconnected"))
+            }
+        }
+    }
+
     func testBodyErrorStillFinishesScope() throws {
         try withHost({ peer in
             try Self.bind(peer)

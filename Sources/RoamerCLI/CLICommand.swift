@@ -244,10 +244,12 @@ enum CLICommand: String, CaseIterable {
             """)
         case .testSession:
             .init(summary: "Serve one local Swift automation test session",
-                  arguments: "<bundle-id> <socket-path>", body: """
+                  arguments: "<bundle-id> <socket-path> [recording-directory]", body: """
             Arguments:
               <bundle-id>    Running target App, bound to its actual PID.
               <socket-path>  New absolute Unix socket path in a private (0700) directory.
+              [recording-directory]  New host output root for native A/V recordings.
+                                    Required only for recording calls; existing paths are not overwritten.
 
             Notes:
               Requires global --device <udid>. Supports --device-set.

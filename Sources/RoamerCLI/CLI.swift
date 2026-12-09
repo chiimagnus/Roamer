@@ -92,11 +92,12 @@ struct CLI {
             ))
 
         case .testSession:
-            try requireCount(rest, 2, usage: command.usage)
+            guard rest.count == 2 || rest.count == 3 else { throw RoamerError.message("Usage: \(command.usage)") }
             guard hasDeviceSelector else {
                 throw RoamerError.message("test-session requires an explicit --device")
             }
-            try AutomationHost.run(simulator: simulator, bundleID: rest[0], socketPath: rest[1])
+            try AutomationHost.run(simulator: simulator, bundleID: rest[0], socketPath: rest[1],
+                                   recordingPath: rest.count == 3 ? rest[2] : nil)
 
         case .screenshot:
             guard rest.count <= 1 else {

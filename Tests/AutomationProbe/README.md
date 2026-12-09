@@ -76,6 +76,30 @@ Inspect all six original PNG attachments and the independent App assertions.
 - Local evidence: `../HappyPianist/.build/TestResults/roamer.AO8MIRbC/`.
   Both revisions are local, not published releases.
 
+## Real consumer recording
+
+Run the HappyPianist launcher with the optional `recording` mode.
+On visionOS 27.2 (2026-12-09) the four-view test passed in 165.835 seconds:
+host, xcodebuild and attachment export succeeded. Each recording completed
+at exactly 8 seconds, 1920x1080 H.264, 239 frames (29.875 fps), with no
+pixel-pool exhaustion or capture queue drops. All four movies decoded;
+original packet timestamps were strictly increasing. First and last frames
+were visually checked. JSON attachments associate each view and its native
+playback clock with the matching canonical host receipt.
+
+The first attempt, with XCUITest automatic screen recording enabled, failed
+with framebuffer capture starvation and an encoder release timeout. The
+controlled rerun selecting screenshots and disabling system attachments
+succeeded. This supports, but does not prove, encoder resource contention.
+The actual captured PCM matched the reference score (waveform correlation
+0.964–0.998 after alignment); start positions ranged from 13.387 to 14.838 s.
+The four takes therefore share about 6.55 s of score time, not identical
+sample boundaries. MOV and raw WAV matched. Local evidence:
+`../HappyPianist/.build/TestResults/roamer.9LawIncR/` (successful run,
+including media-verification.json and first/last frame montage) and
+`../HappyPianist/.build/TestResults/roamer.pEnppRdl/` (failed run).
+This establishes recording and evidence association, not performer motion quality.
+
 ## Real host lifecycle tests
 
 On a dedicated booted Simulator, install the independently built Fixture and
@@ -104,9 +128,24 @@ expected outcome. The three normal-path PNGs were visually reviewed; the
 Fixture oracle was identical before and after camera changes. Local evidence:
 `.build/acceptance/automation-host-20261209-152912/`.
 
-The regular suite completed with 193 tests (192 passed, one opt-in real test
-skipped, no failures); the real test was run separately as above. The Release
-build and CLI root help, version, and test-session help passed.
+The earlier camera regression suite completed with 193 tests (192 passed,
+one opt-in real test skipped, no failures); its real test was run separately
+as above. Release build and CLI root help, version, and test-session help passed.
+
+The independent recording lifecycle test passed in 43.150 seconds on the
+same dedicated Simulator. The Fixture launches in an explicit
+`--recording-tone` test mode and verifies its actual 997 Hz PCM source;
+this avoids coupling recorder lifecycle verification to AX readiness.
+The first AX-driven setup timed out before recording began, with a native
+children error; AX readiness itself is not claimed verified by the rerun.
+Fixed-duration (3 s), early completion (2.411 s), and post-failure recovery
+(3 s) recordings completed and passed the independent audio verifier.
+Throwing test body, collection timeout, SIGTERM, and peer disconnection
+each produced a failed receipt, released the camera lock, and preserved
+the audio route. Local evidence:
+`.build/acceptance/automation-recording-20261209-160956/`.
+The preceding setup failure is preserved in
+`.build/acceptance/automation-recording-20261209-160833/`.
 
 ## Limits
 
@@ -123,6 +162,6 @@ but has not been exercised by a real external XCUITest; provision a separate
 covered at the state-store boundary; deliberate takeover of another user's
 camera was not tested. A real manual camera move during a scope, abrupt host
 SIGKILL, different supported runtimes, and the full boundary/combination
-matrix remain unverified. These limits do not invalidate the observed P0
-camera workflow on 27.2, but do limit broader acceptance. Recording, spatial
-input and scene/AX inspection are not yet exposed by the library.
+matrix remain unverified. These limits do not invalidate the observed
+camera and recording workflows on 27.2, but do limit broader acceptance.
+Spatial input and scene/AX inspection are not yet exposed by the library.

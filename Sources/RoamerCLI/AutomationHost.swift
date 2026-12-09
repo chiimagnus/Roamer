@@ -6,7 +6,8 @@ import RoamerCore
 /// A finite, local, explicitly bound test host. The CLI owns process signals;
 /// the library and Core never install signal handlers on behalf of a caller.
 enum AutomationHost {
-    static func run(simulator: SimulatorService, bundleID: String, socketPath: String) throws {
+    static func run(simulator: SimulatorService, bundleID: String, socketPath: String,
+                    recordingPath: String? = nil) throws {
         guard socketPath.hasPrefix("/") else {
             throw RoamerAutomationError.configuration("Use an absolute socket path in a private directory")
         }
@@ -27,7 +28,8 @@ enum AutomationHost {
                 let peer = try listener.accept(deadline: .now() + 240, check: interruption.check)
                 try peer.verifySameUser()
                 try serve(peer: peer, simulator: simulator, device: device,
-                          bundleID: bundleID, directory: directory, interruption: interruption)
+                          bundleID: bundleID, directory: directory, recordingPath: recordingPath,
+                          interruption: interruption)
             }
             // Never unlink a path for which bind did not succeed.
             guard unlink(socketPath) == 0 else {
@@ -43,7 +45,7 @@ enum AutomationHost {
 
     private static func serve(
         peer: SessionSocket, simulator: SimulatorService, device: SimulatorDevice,
-        bundleID: String, directory: URL, interruption: InputInterruption
+        bundleID: String, directory: URL, recordingPath: String?, interruption: InputInterruption
     ) throws {
         do {
             let request = try peer.receiveRequest(deadline: .now() + 30, check: interruption.check)
@@ -56,32 +58,84 @@ enum AutomationHost {
             }
 
             try simulator.withCameraSession(for: device, bundleID: bundleID) { session in
+                let recordingRoot = try recordingPath.map { try NewOutputDirectory.create(path: $0) }
+                var activeRecording: AutomationRecording?
+                func checkWaitingPeer() throws {
+                    try interruption.check()
+                    try peer.checkPeerAwaitingReply()
+                }
                 try peer.send(.bound(.init(deviceUDID: udid, bundleID: bundleID, pid: session.pid)),
                               deadline: .now() + 30, check: interruption.check)
-                while true {
-                    let request = try peer.receiveRequest(deadline: .now() + 120, check: interruption.check)
-                    try interruption.check()
-                    switch request {
-                    case .bind:
-                        throw RoamerAutomationError.protocolViolation("Already bound")
-                    case let .pose(pose):
-                        let headPose = try HeadPose.make(
-                            x: pose.x, y: pose.y, z: pose.z, yawDegrees: pose.yawDegrees,
-                            pitchDegrees: pose.pitchDegrees, rollDegrees: pose.rollDegrees
-                        )
-                        try session.setHeadPose(headPose)
-                        try peer.send(.ok, deadline: .now() + 30, check: interruption.check)
-                    case .screenshot:
-                        let png = try capture(session: session, directory: directory)
-                        let deadline = DispatchTime.now() + 30
-                        try peer.send(.png, deadline: deadline, check: interruption.check)
-                        try peer.sendPNG(png, deadline: deadline, check: interruption.check)
-                    case .handoff:
-                        try session.handoff()
-                        try peer.send(.ok, deadline: .now() + 30, check: interruption.check)
-                    case .finish:
-                        return
+                do {
+                    while true {
+                        let request = try peer.receiveRequest(deadline: .now() + 120, check: interruption.check)
+                        try interruption.check()
+                        switch request {
+                        case .bind:
+                            throw RoamerAutomationError.protocolViolation("Already bound")
+                        case let .pose(pose):
+                            let headPose = try HeadPose.make(
+                                x: pose.x, y: pose.y, z: pose.z, yawDegrees: pose.yawDegrees,
+                                pitchDegrees: pose.pitchDegrees, rollDegrees: pose.rollDegrees
+                            )
+                            try session.setHeadPose(headPose)
+                            try peer.send(.ok, deadline: .now() + 30, check: interruption.check)
+                        case .screenshot:
+                            let png = try capture(session: session, directory: directory)
+                            let deadline = DispatchTime.now() + 30
+                            try peer.send(.png, deadline: deadline, check: interruption.check)
+                            try peer.sendPNG(png, deadline: deadline, check: interruption.check)
+                        case let .startRecording(duration, options):
+                            guard let recordingRoot else {
+                                throw RoamerAutomationError.configuration("Start the host with a recording output directory")
+                            }
+                            guard activeRecording == nil else {
+                                throw RoamerAutomationError.protocolViolation("Collect the previous recording first")
+                            }
+                            try session.verifyViewpoint()
+                            let recording = try AutomationRecording(device: device, root: recordingRoot,
+                                                                     durationSeconds: duration, options: options)
+                            activeRecording = recording
+                            try recording.waitUntilReady(check: checkWaitingPeer)
+                            try session.verifyViewpoint()
+                            try peer.send(.ok, deadline: .now() + 30, check: interruption.check)
+                        case let .endRecording(early, timeout):
+                            guard let recording = activeRecording else {
+                                throw RoamerAutomationError.protocolViolation("No active recording")
+                            }
+                            guard (1...SessionWire.recordingWaitLimitSeconds).contains(timeout) else {
+                                throw RoamerAutomationError.configuration("Invalid recording wait timeout")
+                            }
+                            try session.verifyViewpoint()
+                            let receipt = try recording.finish(early: early, timeoutSeconds: timeout,
+                                                               check: checkWaitingPeer)
+                            activeRecording = nil
+                            try session.verifyViewpoint()
+                            try peer.send(.recorded(receipt), deadline: .now() + 30, check: interruption.check)
+                        case .handoff:
+                            try session.handoff()
+                            try peer.send(.ok, deadline: .now() + 30, check: interruption.check)
+                        case .finish:
+                            guard activeRecording == nil else {
+                                throw RoamerAutomationError.protocolViolation("Scope ended without collecting its recording")
+                            }
+                            return
+                        }
                     }
+                } catch {
+                    if let recording = activeRecording {
+                        let outcome: Result<RoamerRecordingReceipt, Error>
+                        do { outcome = try recording.cancelAndWait() }
+                        catch let cleanup {
+                            throw RoamerAutomationError.recovery(original: String(describing: error),
+                                                                  cleanup: String(describing: cleanup))
+                        }
+                        if case let .failure(recordingError) = outcome,
+                           String(describing: recordingError) != String(describing: error) {
+                            throw RoamerError.message("\(error); recording terminated: \(recordingError)")
+                        }
+                    }
+                    throw error
                 }
             }
             // The scope has restored its camera and released the input lock.

@@ -391,6 +391,11 @@ package struct SimulatorService: Sendable {
             }
         }
 
+        package func verifyViewpoint() throws {
+            try verify()
+            try verifyPose()
+        }
+
         package func setHeadPose(_ pose: HeadPose) throws {
             try verify()
             try verifyPose()

@@ -32,6 +32,7 @@ private struct ProbeView: View {
         if arguments.contains("--keys") { return .keys }
         if arguments.contains("--raw-keys") { return .rawKeys }
         if arguments.contains("--space") { return .spatial }
+        if arguments.contains("--recording-tone") { return .audio }
         return .interaction
     }()
 
