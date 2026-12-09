@@ -1,0 +1,42 @@
+version = 1
+current_task_id = ""
+
+[[tasks]]
+id = "P1-T1"
+title = "验证实际跨环境相机调用"
+status = "completed"
+plan = "plan-p1.md#p1-t1"
+commit = "15b9736b005f9008f2f8b2fc0b1d4d333d066a6e"
+note = "真实 XCUITest 1/1 通过，宿主及 xcodebuild 退出 0；逐张核验截图；185 项 SwiftPM 测试与 Release 构建通过。"
+
+[[tasks]]
+id = "P1-T2"
+title = "收敛公共 API 和生命周期"
+status = "completed"
+plan = "plan-p1.md#p1-t2"
+commit = "8cc42ef"
+note = "真实 visionOS 27.2 外部 XCUITest 1/1、6 张实际截图逐一验收；真实 Fixture 1/1（148.734 秒），含自动恢复、并发拒绝、抛错、断线、SIGTERM、Task 取消、120 秒超时及 PID 替换；192 项常规测试通过，Release 通过。未覆盖边界见 Tests/AutomationProbe/README.md。"
+
+[[tasks]]
+id = "P2-T1"
+title = "迁移 HappyPianist 取景"
+status = "completed"
+plan = "plan-p2.md#p2-t1"
+commit = "63dfb057f049787a8b6dee3b7f4190e28c8dab82"
+note = "HappyPianist aa83cd39 正式集成；真机模拟器 XCUITest 1/1（69.591 秒），6 张实际 PNG 逐一核验，guest/host/export 退出 0，普通 UI 工程构建通过。Roamer 清理重复外部探针。"
+
+[[tasks]]
+id = "P2-T2"
+title = "录制与空间输入"
+status = "completed"
+plan = "plan-p2.md#p2-t2"
+commit = "f644e21"
+note = "Roamer 63d65d9/f644e21 与 HappyPianist ac857880：四视角各12秒录制，原生PCM完全一致，真实音源16–24秒共同片段对齐；固定提交外部空间XCUITest 1/1通过，AX拖动0→29.56404秒、833实体/318边界、detach与恢复后播放通过；所有最终媒体校验、guest/host/export退出0。原始证据与边界见 Tests/AutomationProbe/README.md。"
+
+[[tasks]]
+id = "P2-T3"
+title = "发布准备与最终审计"
+status = "completed"
+plan = "plan-p2.md#p2-t3"
+commit = "3601354e970cfe206dac7c1ed385595e17aafa50"
+note = "固定本地Git SHA真实SwiftPM解析/编译及XCUITest通过；198项SwiftPM（196常规通过，2 opt-in另行实测均通过），Release arm64/macOS26.6及许可打包验证，阶段审计Go；外部条件及未发布边界如实记录。"
