@@ -62,7 +62,13 @@ final class CLIHelpTests: XCTestCase {
         for path in commandPaths {
             let canonical = try invoke(path + ["--help"])
             XCTAssertTrue(canonical.stderr.isEmpty, "\(path)")
-            XCTAssertTrue(canonical.stdout.contains("Usage: roamer " + path.joined(separator: " ")), "\(path)")
+            let prefix: String
+            switch path {
+            case ["test"]: prefix = "roamer --device <udid> "
+            case ["test-session"]: prefix = "roamer --device <udid> [--device-set <path>] "
+            default: prefix = "roamer "
+            }
+            XCTAssertTrue(canonical.stdout.contains("Usage: " + prefix + path.joined(separator: " ")), "\(path)")
             XCTAssertTrue(canonical.stdout.contains("-h, --help"), "\(path)")
             for alias in [path + ["-h"], ["help"] + path] {
                 let result = try invoke(alias)
@@ -180,6 +186,64 @@ final class CLIHelpTests: XCTestCase {
             (["--device", id, "devices"], "does not accept --device")
         ] {
             assertFailure(arguments, contains: expected)
+        }
+    }
+
+    func testAutomationHelpExplainsTheConsumerWorkflow() throws {
+        let version = try XCTUnwrap(try invoke(["--version"]).stdout.split(separator: " ").last)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let root = try invoke(["--help"]).stdout
+        let managed = try invoke(["test", "--help"]).stdout
+        let manual = try invoke(["test-session", "--help"]).stdout
+        let guide = "https://github.com/chiimagnus/Roamer/blob/v\(version)/docs/features/automation.md"
+        XCTAssertTrue(root.contains("/blob/v\(version)/README.md"))
+        for term in ["Add Package Dependencies", "RoamerAutomation", "UI Testing target",
+                     "RoamerSession.withSession", "captureScreenshot", "test.xcresult",
+                     "artifacts/<UUID>", "parent must exist", "Direct Xcode Test actions",
+                     "Default device set only", guide] {
+            XCTAssertTrue(managed.contains(term), "test: missing \(term)")
+        }
+        for term in ["READY <udid>", "240 seconds", "30 seconds", "120 seconds",
+                     "TEST_RUNNER_ROAMER_SESSION_SOCKET", guide] {
+            XCTAssertTrue(manual.contains(term), "test-session: missing \(term)")
+        }
+        XCTAssertFalse(try invoke(["devices", "--help"]).stdout.contains("--device <udid>"))
+        XCTAssertFalse(managed.contains("--device-set <path>"))
+        XCTAssertTrue(manual.contains("--device-set <path>"))
+    }
+
+    func testManagedTestHelpOptionsAreAcceptedBeforeDeviceLookup() throws {
+        // A missing device is an intentional, safe stopping point after parsing.
+        // Exercise every supported Xcode option, including paths with spaces.
+        let base = ["test", "com.example.App", "--", "-scheme", "App"]
+        let options: [[String]] = [
+            ["-project", "My App.xcodeproj"], ["-workspace", "My App.xcworkspace"],
+            ["-configuration", "Debug"], ["-testPlan", "UI tests"],
+            ["-derivedDataPath", "/tmp/path with spaces"],
+            ["-clonedSourcePackagesDirPath", "/tmp/packages"],
+            ["-jobs", "2"], ["-destination-timeout", "60"],
+            ["-default-test-execution-time-allowance", "120"],
+            ["-maximum-test-execution-time-allowance", "300"],
+            ["-only-testing:Target/Class/method"], ["-skip-testing:Target/Other"],
+            ["-onlyUsePackageVersionsFromResolvedFile"], ["-skipPackageUpdates"],
+            ["-disableAutomaticPackageResolution"], ["-quiet"],
+            ["CODE_SIGNING_ALLOWED=YES"], ["CODE_SIGNING_ALLOWED=NO"],
+            ["ONLY_ACTIVE_ARCH=YES"], ["ONLY_ACTIVE_ARCH=NO"]
+        ]
+        let help = try invoke(["test", "--help"]).stdout
+        for option in options {
+            let name = option[0].split(separator: ":").first.map(String.init) ?? option[0]
+            XCTAssertTrue(help.contains(name), "Undocumented Xcode option: \(option)")
+            assertFailure(base + option, contains: "explicit --device")
+        }
+        for option in options where option.count == 2 {
+            assertFailure(base + [option[0]], contains: "requires a value")
+        }
+        assertFailure(["test", "com.example.App", "--output", "/tmp/unused",
+                       "--", "-scheme", "App"], contains: "explicit --device")
+        for forbidden in ["-only-testing:", "-skip-testing:", "-test-timeouts-enabled",
+                          "CODE_SIGNING_ALLOWED=MAYBE", "ONLY_ACTIVE_ARCH=MAYBE"] {
+            assertFailure(base + [forbidden], contains: "Unsupported xcodebuild argument")
         }
     }
 

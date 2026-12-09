@@ -48,8 +48,9 @@ make the executable the primary operating manual for both humans and agents.
   verify a result, not just how to invoke an operation.
 - **One command owner:** `CLICommand` in
   [CLICommand.swift](../Sources/RoamerCLI/CLICommand.swift) supplies command
-  identities, discovery, usage errors, and help. Dispatch uses those identities;
-  share implementation-owned defaults where practical. Verify documented
+  identities, discovery, usage errors, and help. Dispatch uses those identities.
+  The managed test runner's supported Xcode options also generate its help.
+  Share implementation-owned defaults where practical. Verify documented
   arguments and bounds against the parser and core implementation.
   Do not introduce a separate help framework or generated manual.
 - **Safe discovery:** Help and version work without an available device,
@@ -59,9 +60,10 @@ make the executable the primary operating manual for both humans and agents.
   with diagnostics on stderr and no operation side effects.
 - **Version ownership:** Ship help inside the executable, in the same change
   and release as behavior. Always use the selected binary's advertised help,
-  not the latest repository documentation or a remembered syntax. Preserve
-  machine-readable output contracts; scripts should consume declared
-  fields and states rather than parse explanatory prose.
+  not the latest repository documentation or a remembered syntax. Link detailed
+  guides by release tag; source builds use their matching checkout. Do not ship
+  a second CLI manual. Preserve machine-readable output contracts; scripts
+  should consume declared fields and states rather than parse explanatory prose.
 - **Documentation boundaries:** The README is onboarding, feature guides
   explain stable invariants and implementation, and the Roamer Skill routes
   agents to actual CLI help or the matching Swift interface. The

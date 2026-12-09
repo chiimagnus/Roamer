@@ -3,9 +3,15 @@
 These guides describe current behavior and maintenance requirements.
 **Roamer controls Apple Vision Pro Simulator only, not a physical Vision Pro.**
 Mac Virtual Display and AirPlay are not Simulator control channels.
-Users start with the [README](../README.md); contributors start with
-[AGENTS.md](../AGENTS.md). English is the primary documentation language.
-The [Simplified Chinese README](../README.zh-CN.md) is a localized user entry point.
+For first use, see the [README](../README.md) or
+[Simplified Chinese README](../README.zh-CN.md). For Swift testing, follow the
+[XCUITest integration guide](features/automation.md) from package setup to
+test results. Command syntax is built into the installed CLI: start with
+`roamer --help`, then read the relevant command's help. Use the guides from
+the same source tag or revision as your executable.
+
+Contributors start with [AGENTS.md](../AGENTS.md). English is the primary
+documentation language.
 
 If documentation conflicts with implementation, check the CLI, platform
 contracts, and reproducible tests. Each detailed contract has one owner;

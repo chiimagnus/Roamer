@@ -32,11 +32,11 @@ roamer --version
 roamer --help
 ```
 
-Homebrew installs a precompiled Apple Silicon executable.
-The local Xcode and Simulator runtime are still required to operate it.
-Use the selected executable's help for exact commands and options;
-the current source and an installed release may differ.
-See [release details](docs/release.md).
+Homebrew installs the precompiled Apple Silicon CLI and its license.
+Command help is built into the executable and works offline, without a
+booted Simulator. Read `roamer <command> --help` for the installed version's
+syntax; use the matching Git tag for the full guides. Xcode and its Simulator
+runtime are required for device operations. See [distribution](docs/release.md).
 
 To build a source checkout instead:
 
@@ -47,8 +47,9 @@ swift build -c release
 
 ## Quick start
 
-List devices, then copy the UDID of your intended booted Simulator.
-Use the same device throughout the session.
+Boot an Apple Vision Pro Simulator and install your App using Xcode or
+`simctl install`. List devices, copy the intended device's UDID and use
+that device throughout the session.
 
 ```bash
 roamer devices
@@ -69,8 +70,9 @@ roamer --device "$UDID" click 900 700
 ```
 
 Take a fresh screenshot or inspect the App to verify what changed.
-For native Accessibility, scene geometry or a ten-second A/V recording
-(use scene capture only on an App you may temporarily pause):
+Capture native Accessibility, scene geometry or a ten-second A/V recording
+with the commands below. AX requires the Simulator's accessibility service
+to be active; scene capture briefly pauses the target App.
 
 ```bash
 roamer --device "$UDID" observe "$APP" "$out/observation"
@@ -88,13 +90,22 @@ When overriding the camera with `pose`, restore it on the same device with
 
 ## XCUITest
 
-Add the `RoamerAutomation` SwiftPM product to your UI test target only.
-Run the scheme with `roamer test`, which manages the matching host and
-artifacts automatically. The production App needs no Roamer dependency.
+Use your existing Xcode project; no new package or App project is needed.
+Add this repository as a Swift Package dependency at the same version as
+the installed CLI, link `RoamerAutomation` to a visionOS UI Testing target,
+and write your tests using `import RoamerAutomation`.
+From the App repository, use the device UDID and App bundle ID from the
+quick start, then replace the project and scheme names:
 
-Follow the [XCUITest integration guide](docs/features/automation.md) for
-version availability, a complete first test, launching the host, recording,
-spatial input and failure recovery.
+```bash
+roamer test --help
+roamer --device "$UDID" test "$APP" -- -project ExampleApp.xcodeproj -scheme ExampleApp
+```
+
+Roamer runs the scheme, manages the host, and saves test reports and artifacts.
+The production App needs no Roamer dependency. Follow the
+[step-by-step XCUITest guide](docs/features/automation.md) for project setup,
+a complete first test, supported Swift APIs and recovery.
 
 ## Demos
 

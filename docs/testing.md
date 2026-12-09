@@ -65,7 +65,7 @@ not private platform ABI compatibility.
 | --- | --- | --- |
 | Unit | `Tests/RoamerCoreTests` / `swift test` | Arguments, projection, codecs, lifecycle. Does not prove the Simulator receives input. |
 | Test automation | `RoamerAutomationTests`, opt-in `RoamerHostIntegrationTests`, [external XCUITest](../Tests/AutomationProbe/README.md) | Typed transport and error paths; real host/Fixture recovery; external test runner, images and App assertions. |
-| CLI discovery | `CLIHelpTests` / `swift test` | Runs the built CLI for root, group, leaf help, aliases and malformed requests with an invalid DEVELOPER_DIR. Checks usage errors, output and version without device operations. |
+| CLI discovery | `CLIHelpTests` / `swift test` | Runs the built CLI for root, group, leaf help, aliases and malformed requests with an invalid DEVELOPER_DIR. Checks usage errors, device selector applicability, test integration guidance, accepted Xcode options and versioned guide links without device operations. |
 | Native media integration | `SimulatorRecordingTests` / `swift test` | Real H.264/HEVC hardware encoding on macOS with controlled IOSurface and PCM; single MOV, scaling, sampling, synchronization, images, cleanup, and cancellation. Does not prove the private Simulator framebuffer or CoreAudio tap works. |
 | Fixture / oracle | `Tests/SimulatorFixture` | Gestures, keyboard, AX, entities, tone, and session actually received by the App; not Roamer's production observation output. |
 | Real Simulator | Native `simctl`, production `roamer`, screenshots, outputs, and independent oracle | End-to-end behavior in the tested environment; not proof for physical Vision Pro or other SDK versions. |

@@ -12,9 +12,11 @@ Choose the path according to the task:
   See [installation](https://github.com/chiimagnus/Roamer#install) if needed.
 - Repeatable native UI tests: link `RoamerAutomation` only to the UI test
   target and use the matching CLI's `test` command to manage the host and
-  Xcode run. Read the selected revision's `docs/features/automation.md` and
-  public Swift declarations. Older releases may provide only CLI operations;
-  check actual availability. Custom runners may use `test-session` directly.
+  Xcode run. Read `roamer test --help` when advertised, then the matching
+  release tag's `docs/features/automation.md` and public Swift declarations
+  in the [Roamer repository](https://github.com/chiimagnus/Roamer). For a
+  source build, use its checkout. Older releases may only support the CLI;
+  check availability. Custom runners may use `test-session` directly.
   Check both test results and host recovery; do not issue separate CLI input
   while a test scope owns it or add test controls to the production App.
 

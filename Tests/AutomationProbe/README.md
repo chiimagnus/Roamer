@@ -7,16 +7,16 @@ See [programmable automation](../../docs/features/automation.md) for the contrac
 ## Reproduce
 
 Use a **dedicated, already booted visionOS 27.2 test Simulator** and a
-sibling HappyPianist checkout containing `ac85788080a9f857554d6cd54e37607f0a21552c`
-or a later compatible revision. This consumer revision supports all three
-modes. The implementation revision verified below is
-`f644e211f9df19cc9f59ed1decc11e2d13fbb47f`; both commits were local at acceptance.
+sibling HappyPianist checkout containing the managed-runner integration
+(`10b0b078`) or a later compatible revision. Use the matching Roamer v0.4.0
+tag with this launcher. Do not mix the managed launcher with pre-v0.4.0
+source. Earlier experiments below used the single-session host.
 Do not use a device with another active controller or outstanding pose override.
 
 ```sh
 cd ../HappyPianist
 UDID="YOUR-SIMULATOR-UDID"
-export ROAMER_TEST_REVISION=f644e211f9df19cc9f59ed1decc11e2d13fbb47f
+export ROAMER_TEST_REVISION=v0.4.0
 bash scripts/test-roamer.sh "$UDID" viewpoints
 bash scripts/test-roamer.sh "$UDID" recording
 bash scripts/test-roamer.sh "$UDID" spatial
@@ -247,12 +247,22 @@ and the common reference window. Local evidence:
 `HappyPianist/.build/TestResults/roamer-managed.xToE36wK/` and
 `HappyPianist/.build/TestResults/roamer.gA9HFvoc/` (sibling checkout).
 
+### Published v0.4.0 consumer
+
+A separate Xcode UI test project resolved the public GitHub package at exact
+version `0.4.0` (revision `e4bdc20c4587a068a797fb42e2e928c78b1beec1`).
+The real viewpoint test passed in 66.309 s with one completed Roamer session
+and exit 0 on visionOS 27.2. This verifies the remote version, not only local
+Git or path dependencies. The published arm64 CLI archive was downloaded
+and Homebrew installation was verified separately. Local evidence:
+`../HappyPianist/.build/TestResults/roamer-v040-public.K6zXlwPG/`
+(the original `resolve.log`, package lock, `run.log` and `run/test.xcresult`).
+
 ## Limits
 
 The test viewpoints are calibrated to the HappyPianist stage, not
 universal presets. Its static preview and real audio recording do not prove
-completed performer motion. The immutable local dependency was resolved and
-run successfully; publication of a remotely available version is separate.
+completed performer motion. The remote v0.4.0 package has also been verified.
 Actual rendered-frame readiness is not guaranteed by the pose acknowledgement. Boot replacement is covered
 by state-store and identity tests, not by a real reboot during a session;
 that requires separate permission to interrupt a dedicated device. The

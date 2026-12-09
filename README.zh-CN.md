@@ -25,9 +25,10 @@ roamer --version
 roamer --help
 ```
 
-Homebrew 安装预编译的 Apple Silicon 程序，运行仍需本机 Xcode 和 Simulator runtime。
-命令和参数以实际程序的帮助为准；当前源码与已安装的发行版可能不同。
-详见[发布说明](docs/release.md)。
+Homebrew 安装预编译的 Apple Silicon CLI 和许可证。
+命令帮助内置于程序中，可离线查看，无需启动 Simulator。
+使用 `roamer <command> --help` 查询实际安装版本的语法，完整指南见对应 Git Tag。
+设备操作仍需本机 Xcode 和 Simulator runtime。详见[发布说明](docs/release.md)。
 
 也可在源码仓库中构建：
 
@@ -38,7 +39,8 @@ swift build -c release
 
 ## 快速开始
 
-列出设备，复制目标已启动 Simulator 的 UDID，整个操作流程使用同一设备。
+启动 Apple Vision Pro Simulator，通过 Xcode 或 `simctl install` 安装目标 App。
+列出设备，复制目标 Simulator 的 UDID，整个操作流程使用同一设备。
 
 ```bash
 roamer devices
@@ -58,7 +60,8 @@ roamer --device "$UDID" click 900 700
 ```
 
 重新截图或检查 App，核对实际操作结果。
-如需检查原生 Accessibility、场景几何或录制十秒音画（场景捕获仅用于允许暂时暂停的 App）：
+以下命令用于检查原生 Accessibility、场景几何或录制十秒音画。
+读取 AX 需要 Simulator 无障碍服务可用；场景捕获会短暂暂停目标 App。
 
 ```bash
 roamer --device "$UDID" observe "$APP" "$out/observation"
@@ -74,10 +77,19 @@ roamer --device "$UDID" record 10 "$out/recording"
 
 ## XCUITest
 
-仅在 UI Test Target 中添加 SwiftPM 产品 `RoamerAutomation`，使用 `roamer test` 运行测试。
-Roamer 自动管理同版宿主、会话与证据，正式 App 无需依赖 Roamer。
+无需新建 Swift Package 或 App 工程。在现有 Xcode 项目中添加本仓库作为 Package 依赖，
+版本与 CLI 一致；仅将 `RoamerAutomation` 产品链接到 visionOS UI Testing Target，
+然后在测试代码中使用 `import RoamerAutomation`。
+在 App 仓库中沿用快速开始里的设备 UDID 和 App Bundle ID，并替换工程及 Scheme 名称：
 
-[XCUITest 集成指南](docs/features/automation.md)包含版本可用性、完整首个测试、宿主启动、录制、空间输入和失败恢复。
+```bash
+roamer test --help
+roamer --device "$UDID" test "$APP" -- -project ExampleApp.xcodeproj -scheme ExampleApp
+```
+
+Roamer 自动运行 Scheme、管理宿主并保存测试报告与取证文件，正式 App 无需依赖 Roamer。
+[完整 XCUITest 集成指南（英文）](docs/features/automation.md)提供工程配置、
+首个测试、Swift API 示例与排障流程。
 
 ## Demo
 

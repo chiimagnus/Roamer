@@ -4,9 +4,11 @@ Use Roamer inside a native visionOS UI test to change the viewpoint, interact
 with the scene, inspect state, and attach real screenshots or recordings.
 Keep using XCTest for ordinary UI interaction and business assertions.
 
-The SwiftPM product is `RoamerAutomation`. Run the tests with the matching
-macOS `roamer test` command, which manages the host automatically. Neither
-belongs in the production App.
+You need two matching products: the `RoamerAutomation` Swift package in the
+visionOS UI test runner, and the macOS CLI on the host. The package does not
+install the CLI. Run your existing test scheme with `roamer test`; it starts
+and stops the host automatically. No new Swift package, production App
+dependency, or separate launcher script is needed.
 
 ## Invariants
 
@@ -23,25 +25,39 @@ belongs in the production App.
 - Verify actual rendered images and independent App state, not just API
   completion. Screenshots, Accessibility frames and scene coordinates differ.
 
-## 1. Add the Swift package
+## 1. Prepare the existing Xcode project
 
-The first release containing this Swift API is v0.4.0. Use the same
-version of the source package and CLI. For development, use a fixed accessible
-Git revision or a local checkout and build its matching executable.
+Install the macOS CLI (see [requirements](../../README.md#requirements)):
 
-In Xcode, open **File → Add Package Dependencies**, enter
-`https://github.com/chiimagnus/Roamer` and select version `0.4.0` or a matching
-later release.
-For local development, use **Add Local** and select the Roamer checkout instead.
-Add the `RoamerAutomation` product **only to the UI test target**.
+```bash
+brew install chiimagnus/tap/roamer
+roamer --version
+roamer test --help
+```
 
-Use the host binary from the same revision: install the matching published
-release or run `swift build -c release` in the selected Roamer checkout.
-The resulting executable is `.build/release/roamer`. Check `roamer --version`
-and `roamer test --help`; a local build must also match the package revision.
+The Swift API first shipped in v0.4.0. Use an exact package version matching
+the CLI. In your existing visionOS project:
 
-See [requirements and installation](../../README.md#requirements) and
-[license considerations](../../NOTICE.md#test-automation-consumers).
+1. If needed, create a visionOS **UI Testing Bundle** target via
+   **File → New → Target**, and select your App as the application under test.
+2. Choose **File → Add Package Dependencies**, enter
+   `https://github.com/chiimagnus/Roamer`, and select **Exact Version** with
+   the installed CLI's version number (for example, `0.4.0`).
+3. Add the `RoamerAutomation` library product **only to the UI Testing target**.
+   If the package is already resolved, add that product in the test target's
+   dependencies. Do not link it to the App target.
+4. Check **Edit Scheme → Test**: the UI Testing target must be included.
+   For A/V recording tests, use system screenshots rather than Xcode's
+   automatic screen recording.
+
+For a source checkout, add the package using **Add Local** (or resolve a
+fixed Git revision) and build the host from that exact source with
+`swift build -c release`. Run its `.build/release/roamer` executable instead
+of an unrelated Homebrew installation; a version string alone is not enough
+to match development revisions.
+
+Review the [AGPL-3.0 license considerations](../../NOTICE.md#test-automation-consumers)
+before adoption.
 
 ## 2. Write a first test
 
@@ -55,10 +71,11 @@ import RoamerAutomation
 final class RoamerUITests: XCTestCase {
     @MainActor
     func testViewpoint() throws {
-        let app = XCUIApplication()
+        let bundleID = "com.example.App"
+        let app = XCUIApplication(bundleIdentifier: bundleID)
         app.launch()
 
-        try RoamerSession.withSession(appBundleID: "com.example.App") { session in
+        try RoamerSession.withSession(appBundleID: bundleID) { session in
             try session.setHeadPose(.init(
                 x: 0, y: 0.2, z: 0.5,
                 yawDegrees: -15, pitchDegrees: -10
@@ -71,9 +88,7 @@ final class RoamerUITests: XCTestCase {
             attachment.name = "Scene viewpoint"
             attachment.lifetime = .keepAlways
             add(attachment)
-
-            try session.handoff()
-        }
+        } // Normal scope exit restores the camera.
 
         XCTAssertTrue(app.exists)
         // Continue native XCTest actions and assert your App's expected state.
@@ -81,39 +96,52 @@ final class RoamerUITests: XCTestCase {
 }
 ```
 
-Position is absolute observer position in meters; yaw, pitch and roll are
-degrees. A screenshot contains the whole Simulator display. Check the
-attachment to confirm that the intended view actually rendered.
+Use the App's bundle identifier, not the test Runner's. Position is absolute
+observer position in meters; yaw, pitch and roll are degrees. A screenshot
+contains the entire Simulator display. A successful pose call does not
+guarantee that a new frame has rendered; inspect the attachment and use
+independent App assertions. Keep the session inside one serial test scope.
 
 ## 3. Run the test
 
-Use an explicitly selected booted Apple Vision Pro Simulator in the default
-CoreSimulator device set. From the App repository:
+Boot a dedicated Apple Vision Pro Simulator in the default CoreSimulator
+device set. In your App repository, list devices, copy its actual UDID,
+and replace the project, scheme, bundle ID and test target names:
 
 ```bash
+roamer devices
+UDID="YOUR-SIMULATOR-UDID"
 roamer --device "$UDID" test com.example.App -- \
-    -project ExampleApp.xcodeproj -scheme ExampleApp
+    -project ExampleApp.xcodeproj -scheme ExampleApp \
+    -only-testing:ExampleAppUITests/RoamerUITests/testViewpoint
 ```
 
-The scheme must include the UI test target. Use `-workspace` for a workspace,
-or `-only-testing:Target/Class/method` to select individual tests. See
-`roamer test --help` for supported Xcode options.
+Use `-workspace` instead of `-project` for a workspace.
+Omit `-only-testing:` to run the scheme's tests; Roamer serves successive
+serial scopes. See `roamer test --help` for all accepted Xcode options.
+Roamer supplies the destination, test action, result bundle and serial
+execution, and manages the private socket, environment and cleanup.
+Do not provide these arguments yourself.
 
-Roamer owns the destination, test build and execution, private socket,
-environment, serial sessions and cleanup. No launcher script or Xcode
-environment variable setup is needed. The command fails if Xcode fails,
-host recovery fails, or no Roamer session completes.
+The CLI is the normal test entry point; pressing Command-U in Xcode
+does not start a Roamer host. No manual host launch or environment
+configuration is needed when using `roamer test`.
 
-Open the printed result directory's `test.xcresult` in Xcode; host-side
-captures and recordings are in `artifacts/`. The default result directory
-is a new UUID under `.build/roamer-tests/`; `--output` selects a new directory.
+## 4. Read the results
 
-For a custom test runner or a scheme launched directly from Xcode, a host
-must still be supplied: the visionOS test process cannot launch a macOS
-executable itself. Advanced integration can start `roamer test-session` in
-a private socket directory and pass `TEST_RUNNER_ROAMER_SESSION_SOCKET`
-through xcodebuild (or configure `ROAMER_SESSION_SOCKET` in the test runner).
-Use the manual host's help for its single-session contract.
+Open `test.xcresult` in Xcode from the result directory printed by Roamer.
+The screenshot attachment is under the test method. The same directory
+contains `artifacts/<UUID>/` for structured captures and recordings.
+The default output root is a new UUID under `.build/roamer-tests/`.
+To choose a different root, pass `--output <new-directory>` before `--`;
+its parent must exist. Preserve terminal diagnostics along with the report.
+
+Success requires Xcode success, host recovery and at least one completed
+Roamer scope. The test must still assert actual App behavior.
+
+For advanced custom launchers, `roamer test-session --help` documents the
+single-session host, custom device sets and required Runner environment.
+Ordinary projects do not need this entry point.
 
 ## Spatial input and scene inspection
 
@@ -161,9 +189,9 @@ and method signatures.
 
 ## Record audio and video
 
-In the Roamer-specific test scheme, select screenshots instead of automatic
-XCUITest video recording. On the tested Mac and Simulator, concurrent native
-recording was associated with encoder failure.
+Configure the test scheme as described in [project setup](#1-prepare-the-existing-xcode-project).
+On the tested Mac and Simulator, concurrent XCUITest video recording was
+associated with encoder failure.
 
 ```swift
 try session.startRecording(durationSeconds: 8, options: .init(
@@ -194,10 +222,11 @@ See [audio and recording](audio-feedback.md) for media settings and outputs.
 | Symptom | What to check |
 | --- | --- |
 | Missing `test` or import fails | Install matching CLI and Swift Package releases that contain the API. |
-| Connection or binding fails | Run via `roamer test`; confirm target bundle, selected device and test scheme. For custom runners, verify the socket and Runner environment. |
+| Connection or binding fails | Run via `roamer test`; confirm the target App bundle, device and test scheme. For custom runners, verify the socket and Runner environment. |
+| Swift module missing for x86_64 | Build for the active Apple Silicon Simulator architecture; use the Xcode build setting `ONLY_ACTIVE_ARCH=YES` after `--` if needed. |
 | Existing override or input lock | Identify the controller; do not take over another operation. Restore the camera only if you own the override. |
 | AX unavailable | Check actual automation accessibility readiness; inspect the capture's status/error. See [Accessibility](accessibility.md#wait-and-press). |
-| Scene or recording fails | Preserve partial outputs, check debugger or encoder status and the host log. Do not replay uncertain input. |
+| Scene or recording fails | Preserve partial outputs and terminal diagnostics, check debugger or encoder status. Do not replay uncertain input. |
 
 The managed host follows Xcode's lifetime and accepts successive serial
 connections. The standalone `test-session` host accepts one peer within
@@ -208,11 +237,14 @@ host idle. Ordinary client exchanges have a 60-second deadline.
 The version-checked internal protocol frames controls and binary evidence
 separately; evidence payloads are limited to 64 MiB each.
 
-Normal scope exit, a throwing test body, disconnection, and cooperative
-SIGINT/SIGTERM recover owned resources. An uncollected recording is a scope
-failure; cancellation keeps failure receipts. A failed exchange closes
-the connection, and a changed App PID or boot fails the session rather than
-rebinding. SIGKILL and process crashes cannot run cooperative cleanup.
+Normal scope exit or a thrown Swift error attempts cleanup immediately.
+On disconnection or cooperative SIGINT/SIGTERM the host owns recovery.
+A failed exchange closes the connection, and a changed App PID or boot
+fails rather than rebinding. An uncollected recording is a scope failure.
+If XCTest aborts a method without ordinary Swift scope exit, cleanup may
+be delayed until host timeout or Runner exit. Inspect the actual command
+result before starting another run. SIGKILL and process crashes cannot
+run cooperative cleanup.
 If a camera override remains, verify device and ownership before explicit
 `roamer handoff`. See [trust boundaries](../../SECURITY.md#trust-and-permission-boundaries).
 

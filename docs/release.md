@@ -17,6 +17,13 @@ source during installation. Running it still requires the local private
 Xcode/Simulator runtime. There is no separate App signing/notarization process
 or Intel distribution channel; do not invent a certificate workflow.
 
+The CLI archive contains only `roamer` and `LICENSE`, which Homebrew installs.
+Progressive command help is compiled into the executable, so every installed
+binary carries its own versioned command reference without needing a separate
+manual, network access or Xcode. Full user guides and Swift API source live in
+the matching repository tag. Do not bundle contributor docs or duplicate
+the executable's help in separate packaged files.
+
 Since v0.4.0, the same repository tag versions the `RoamerAutomation`
 SwiftPM product and its matching macOS CLI. Xcode resolves the source
 package directly from the repository; no separate SDK archive or registry
@@ -54,8 +61,11 @@ maintaining another command list here.
    or on manual dispatch; a new Release is not proof that Homebrew is updated.
 
 Verify source/tag, CI, attachment, attestation, Homebrew formula, and user
-installation separately. **A successful local build is not a published GitHub
-Release or an updated Homebrew tap.** Keep historical `v0.1.0`.
+installation separately. On the extracted and installed binary, check
+`--version`, `--help`, and the advertised leaf help (including `test --help`);
+help must work without a usable Xcode installation. Its versioned guide links
+must point to the published tag. **A successful local build is not a published
+GitHub Release or an updated Homebrew tap.** Keep historical `v0.1.0`.
 Documentation changes do not authorize a release.
 
 See the [README](../README.md#install) for installation.

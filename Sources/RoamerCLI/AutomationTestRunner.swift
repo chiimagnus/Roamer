@@ -10,6 +10,31 @@ struct AutomationTestOptions {
     let outputPath: String?
     let xcodeOptions: [String]
 
+    // The supported Xcode options also supply the command's help.
+    private static let valueOptions = [
+        ("-project", "<path>"), ("-workspace", "<path>"), ("-scheme", "<name>"),
+        ("-configuration", "<name>"), ("-testPlan", "<name>"),
+        ("-derivedDataPath", "<path>"), ("-clonedSourcePackagesDirPath", "<path>"),
+        ("-jobs", "<count>"), ("-destination-timeout", "<seconds>"),
+        ("-default-test-execution-time-allowance", "<seconds>"),
+        ("-maximum-test-execution-time-allowance", "<seconds>")
+    ]
+    private static let flags = [
+        "-onlyUsePackageVersionsFromResolvedFile", "-skipPackageUpdates",
+        "-disableAutomaticPackageResolution", "-quiet"
+    ]
+    private static let selectorPrefixes = ["-only-testing:", "-skip-testing:"]
+    private static let buildSettings = [
+        "CODE_SIGNING_ALLOWED=YES", "CODE_SIGNING_ALLOWED=NO",
+        "ONLY_ACTIVE_ARCH=YES", "ONLY_ACTIVE_ARCH=NO"
+    ]
+
+    static var xcodeHelp: String {
+        let entries = valueOptions.map { "\($0.0) \($0.1)" } + flags
+            + selectorPrefixes.map { "\($0)<target[/class[/method]]>" } + buildSettings
+        return entries.map { "  " + $0 }.joined(separator: "\n")
+    }
+
     init(arguments: [String]) throws {
         guard let separator = arguments.firstIndex(of: "--"), separator > 0,
               let bundleID = arguments.first, !bundleID.isEmpty, !bundleID.hasPrefix("-") else {
@@ -23,21 +48,11 @@ struct AutomationTestOptions {
         outputPath = prefix.count == 3 ? prefix[2] : nil
         xcodeOptions = Array(arguments.dropFirst(separator + 1))
 
-        let valueOptions: Set<String> = [
-            "-project", "-workspace", "-scheme", "-configuration", "-testPlan",
-            "-derivedDataPath", "-clonedSourcePackagesDirPath", "-jobs",
-            "-destination-timeout", "-default-test-execution-time-allowance",
-            "-maximum-test-execution-time-allowance"
-        ]
-        let flags: Set<String> = [
-            "-onlyUsePackageVersionsFromResolvedFile", "-skipPackageUpdates",
-            "-disableAutomaticPackageResolution", "-quiet"
-        ]
         var seen = Set<String>()
         var index = 0
         while index < xcodeOptions.count {
             let argument = xcodeOptions[index]
-            if valueOptions.contains(argument) {
+            if Self.valueOptions.contains(where: { $0.0 == argument }) {
                 let key = argument == "-project" || argument == "-workspace" ? "project/workspace" : argument
                 guard seen.insert(key).inserted else {
                     throw RoamerError.message("Specify \(key) only once")
@@ -47,12 +62,11 @@ struct AutomationTestOptions {
                     throw RoamerError.message("\(argument) requires a value")
                 }
                 index += 2
-            } else if flags.contains(argument) ||
-                        ["-only-testing:", "-skip-testing:"].contains(where: {
+            } else if Self.flags.contains(argument) ||
+                        Self.selectorPrefixes.contains(where: {
                             argument.hasPrefix($0) && argument.count > $0.count
                         }) ||
-                        ["CODE_SIGNING_ALLOWED=YES", "CODE_SIGNING_ALLOWED=NO",
-                         "ONLY_ACTIVE_ARCH=YES", "ONLY_ACTIVE_ARCH=NO"].contains(argument) {
+                        Self.buildSettings.contains(argument) {
                 index += 1
             } else {
                 throw RoamerError.message("Unsupported xcodebuild argument: \(argument)")

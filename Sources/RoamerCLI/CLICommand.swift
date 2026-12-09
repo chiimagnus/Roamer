@@ -36,14 +36,25 @@ enum CLICommand: String, CaseIterable {
     static let defaultLongPressMilliseconds = 700.0
     static let defaultGestureMilliseconds = 500.0
 
-    private static let helpOptions = """
-      -h, --help     Print help without executing the command.
-    """
+    private static let helpOptions = "  -h, --help           Print help without executing the command."
+    private static let deviceOption = "  --device <udid>      Select a booted AVP Simulator by exact UDID."
+    private static let requiredDeviceOption = "  --device <udid>      Required: select the exact booted AVP Simulator."
+    private static let deviceSetOption = "  --device-set <path>  Use an existing CoreSimulator device set."
+    private static let targetOptions = deviceOption + "\n" + deviceSetOption
 
-    private static let targetOptions = """
-      --device <udid>       Select a booted AVP Simulator by exact UDID.
-      --device-set <path>   Use an existing CoreSimulator device set directory.
-    """
+    private var targetHelp: String {
+        switch self {
+        case .devices: Self.deviceSetOption
+        case .test: Self.requiredDeviceOption
+        case .testSession: Self.requiredDeviceOption + "\n" + Self.deviceSetOption
+        default: Self.targetOptions
+        }
+    }
+
+    private static let repositoryURL = "https://github.com/chiimagnus/Roamer"
+    private static var versionedDocs: String {
+        repositoryURL + "/blob/v" + RoamerVersion.current
+    }
 
     /// Global options are a prefix, so positional text and paths are never
     /// reinterpreted as device selectors. No lookup is needed for help.
@@ -106,7 +117,7 @@ enum CLICommand: String, CaseIterable {
 
     static var rootHelp: String {
         """
-        Roamer — Control Apple Vision Pro Simulator directly
+        Roamer — Automate Apple Vision Pro Simulator from the CLI or Swift XCUITest
 
         Usage: roamer [global-options] <command> [arguments] [options]
 
@@ -115,38 +126,42 @@ enum CLICommand: String, CaseIterable {
           help           Print help for a command or subcommand.
 
         Options:
-          --version      Print the installed CLI version.
+          --version            Print the installed CLI version.
         \(targetOptions)
         \(helpOptions)
 
-        Scope:
-          Every operation targets one booted, supported AVP Simulator.
-          With multiple booted devices, --device is required. No target is guessed.
-          Physical Vision Pro, Mac Virtual Display and AirPlay are not control targets.
-          Roamer never drives the Mac pointer, keyboard or Device Hub.
-
-        Examples:
-          roamer <command> --help
+        Getting started:
+          roamer devices                       List devices; copy a booted AVP UDID.
+          roamer --device <udid> screenshot     Capture the entire display.
+          roamer test --help                   Integrate RoamerAutomation into UI tests.
+          roamer <command> --help              Read detailed, offline help.
           roamer audio capture --help
           roamer help record
 
-        Notes:
-          Help and version do not require Xcode or a running Simulator.
-          Use the help from the executable you actually run; installed releases may differ.
-          Spatial gaze, gesture and pose commands enable native Show Gaze Target.
-          Read-only device commands never change its visibility (see indicator --help).
-          Gaze and gestures at the native camera need no handoff.
-          After a separate pose override, use handoff before returning to manual control.
-          SIGINT/SIGTERM stop held input and attempt release; do not blindly replay it.
-          List devices with roamer devices; global selectors must precede the command.
-          No persistent active device is stored.
-          Verify app behavior independently of command success.
+        Scope:
+          Device operations require a booted, supported AVP Simulator.
+          Select --device when multiple eligible devices are booted; no active
+          device is persisted. Global options precede the command.
+          No physical Vision Pro, AirPlay, Mac Virtual Display or host UI control.
+          Use original screenshot pixels; restore owned pose overrides with handoff.
+          Verify actual App behavior, not just command success.
+
+        Documentation:
+          \(versionedDocs)/README.md
+          Help and version work offline, without Xcode or a running Simulator.
+          For a local development build, use the matching source checkout.
         """
     }
 
     var usage: String {
         let suffix = definition.arguments
-        return "roamer " + rawValue + (suffix.isEmpty ? "" : " " + suffix)
+        let prefix: String
+        switch self {
+        case .test: prefix = "roamer --device <udid>"
+        case .testSession: prefix = "roamer --device <udid> [--device-set <path>]"
+        default: prefix = "roamer"
+        }
+        return prefix + " " + rawValue + (suffix.isEmpty ? "" : " " + suffix)
     }
 
     var help: String {
@@ -162,7 +177,7 @@ enum CLICommand: String, CaseIterable {
         \(Self.helpOptions)\(detail.options.isEmpty ? "" : "\n" + detail.options)
 
         Global options (before the command):
-        \(Self.targetOptions)\(detail.body.isEmpty ? "" : "\n\n" + detail.body)
+        \(targetHelp)\(detail.body.isEmpty ? "" : "\n\n" + detail.body)
         """
     }
 
@@ -170,7 +185,9 @@ enum CLICommand: String, CaseIterable {
           Use original pixels from the latest roamer screenshot, with (0, 0) at the
           top left and coordinates inside the image. Refresh after pose or layout
           changes. Never use a scaled preview, AX nativeFrame, or scene XYZ.
-          visionOS determines hit testing and foreground occlusion.
+          visionOS determines hit testing and foreground occlusion. CLI spatial
+          input enables the native gaze target. SIGINT/SIGTERM attempt to release
+          held input; inspect the actual result before retrying.
         """
 
     private static let handOption = "  --hand left|right    Select hand (default: right)."
@@ -244,57 +261,90 @@ enum CLICommand: String, CaseIterable {
               previously observed nodes and saved head pose are no longer current.
             """)
         case .test:
-            .init(summary: "Run XCUITest with an automatically managed Roamer host",
-                  arguments: "<bundle-id> [--output <directory>] -- <xcodebuild options>", body: """
-            Example:
-              roamer --device <udid> test com.example.App -- -project App.xcodeproj -scheme App
-
+            .init(summary: "Build and run XCUITest with RoamerAutomation",
+                  arguments: "<bundle-id> [--output <directory>] -- <xcodebuild options>", options: """
+              --output <directory> New results directory; parent must exist.
+                                   Default: .build/roamer-tests/<UUID>.
+            """, body: """
             Arguments:
-              <bundle-id>  Target App bundle identifier.
-              --output     New results directory (default: .build/roamer-tests/<UUID>).
-              --           Separates Roamer arguments from Xcode options.
+              <bundle-id>  Bundle identifier of the App under test, not the Runner.
+              --           Separates Roamer options from supported Xcode options.
 
-            Xcode options:
-              -project or -workspace, -scheme (required), -configuration,
-              -testPlan, -derivedDataPath, -clonedSourcePackagesDirPath, -jobs,
-              -destination-timeout, -default-test-execution-time-allowance,
-              -maximum-test-execution-time-allowance, -only-testing:<selector>,
-              -skip-testing:<selector>, -onlyUsePackageVersionsFromResolvedFile,
-              -skipPackageUpdates, -disableAutomaticPackageResolution, -quiet,
-              and CODE_SIGNING_ALLOWED / ONLY_ACTIVE_ARCH build settings.
+            Setup:
+              1. In your visionOS Xcode project, File > Add Package Dependencies:
+                 \(Self.repositoryURL)
+                 Select the same version as the CLI (\(RoamerVersion.current)).
+              2. Add the RoamerAutomation product only to a UI Testing target; create one if
+                 needed. Include that target in the scheme's Test action.
+              3. Import XCTest and RoamerAutomation. In a @MainActor test method,
+                 launch the App with XCUIApplication, then use a scope:
+
+                 try RoamerSession.withSession(appBundleID: "com.example.App") { session in
+                     try session.setHeadPose(.init(x: 0, y: 0.5, z: -1,
+                         yawDegrees: -20, pitchDegrees: -10))
+                     let attachment = XCTAttachment(data: try session.captureScreenshot(),
+                         uniformTypeIdentifier: "public.png")
+                     attachment.lifetime = .keepAlways
+                     add(attachment)
+                 }
+
+                 Replace the bundle ID and calibrate the pose to your scene.
+                 Verify the rendered view and App state independently.
+              4. Boot the intended Simulator, run roamer devices, and copy its
+                 UDID. Run from your App's project directory:
+
+                 roamer --device <udid> test com.example.App -- -project App.xcodeproj -scheme App
+
+            Xcode options (after --):
+            \(AutomationTestOptions.xcodeHelp)
+              -scheme is required; -project and -workspace are mutually exclusive.
+              Repeat -only-testing: or -skip-testing: to select multiple tests.
+              Roamer supplies the destination, test action, serial execution,
+              timeouts enabled, and result bundle. Other options are rejected.
+
+            Output:
+              Prints the results directory. Open test.xcresult in Xcode;
+              artifacts/<UUID>/ contains native capture and recording outputs.
+              Keep the terminal output for host and Xcode diagnostics.
+              Nonzero exit on Xcode failure, host failure or no completed session.
 
             Notes:
-              Requires explicit --device in the default CoreSimulator device set.
-              Roamer owns the destination, serial test execution, host, socket,
-              test action and result bundle; do not specify these separately.
-              Link the matching RoamerAutomation product only to the UI test target.
-              Each withSession scope binds the running App and restores its camera.
-              The host is available for successive scopes during the Xcode test run.
-              Concurrent managed test runs on the same device fail before launch.
-              No environment or socket configuration is required in the test.
-              Results: test.xcresult and artifacts/ inside the output directory.
-              Fails if Xcode fails, host recovery fails, or no session completes.
-              Advanced custom runners can still use test-session directly.
+              Default device set only. No separate host launcher, socket or
+              environment setup. Use one serial scope at a time; normal exit
+              restores its camera. Do not issue concurrent CLI input.
+              Direct Xcode Test actions do not start a Roamer host.
+              Advanced custom runners can use test-session.
+
+            Guide:
+              \(Self.versionedDocs)/docs/features/automation.md
             """)
         case .testSession:
             .init(summary: "Serve one local Swift automation test session",
                   arguments: "<bundle-id> <socket-path> [artifact-directory]", body: """
             Arguments:
-              <bundle-id>    Running target App, bound to its actual PID.
-              <socket-path>  New absolute Unix socket path in a private (0700) directory.
-              [artifact-directory]  New host output root for recordings and structured captures.
-                                    Required only for recording, observation and scene calls; existing paths are not overwritten.
+              <bundle-id>          Target App; must be running when the scope binds.
+              <socket-path>        New absolute Unix socket path in an existing
+                                   host-owned private (0700) directory.
+              [artifact-directory] New output root, required for recording, observe
+                                   and scene. Parent must exist; no overwriting.
 
-            Notes:
-              Requires global --device <udid>. Supports --device-set.
-              Use the matching RoamerAutomation Swift product in the test target only.
-              Pass TEST_RUNNER_ROAMER_SESSION_SOCKET=<socket-path> to xcodebuild.
-              One same-user connection; binds device set, UDID, boot and App PID.
-              Exits after the test scope, interruption, disconnect or timeout.
-              Rejects existing camera overrides and concurrent Roamer input.
-              The test camera scope preserves gaze target visibility.
-              No host UI interaction, arbitrary command execution or network listener.
-              See docs/testing.md for the integration and verification contract.
+            Use:
+              Prefer roamer test for ordinary XCUITest. Custom launchers start
+              this host before running the test, then pass
+              TEST_RUNNER_ROAMER_SESSION_SOCKET=<socket-path> to xcodebuild.
+              Link the matching RoamerAutomation product only to the test target.
+
+            Output and lifecycle:
+              READY <udid> means the listener is ready, not that the App is bound.
+              Accepts one same-user connection within 240 seconds; bind within
+              30 seconds and each next request within 120 seconds.
+              Binds device set, UDID, boot and App PID. Rejects existing camera
+              overrides and concurrent Roamer input; preserves gaze visibility.
+              Exits after scope completion, interruption, disconnect or timeout.
+              Check both host and test exit status. No network listener.
+
+            Guide:
+              \(Self.versionedDocs)/docs/features/automation.md
             """)
         case .screenshot:
             .init(summary: "Capture the entire Simulator display", arguments: "[path]", body: """
@@ -391,7 +441,8 @@ enum CLICommand: String, CaseIterable {
 
             Notes:
               Absolute guest camera override, independent of Device Hub's camera.
-              Active for this boot until handoff or a new native camera pose
+              Enables the native gaze target. Active for this boot until handoff
+              or a new native camera pose
               is published. Take a fresh screenshot. Only change pose when
               a different viewpoint is needed; gaze and gestures do not
               require it. Use roamer handoff to restore native camera alignment.
@@ -444,6 +495,7 @@ enum CLICommand: String, CaseIterable {
             Notes:
               Sent to the Simulator's actual keyboard focus, not the host.
               Confirm the receiving field and verify its state after input.
+              On failure or SIGINT/SIGTERM, Roamer attempts to release held keys.
             """)
         case .type:
             .init(summary: "Type supported text into the focused field", arguments: "<text>", body: """
@@ -614,8 +666,7 @@ enum CLICommand: String, CaseIterable {
               Start a bounded recording in an owned background process (for
               example, retain $! after starting roamer directly). Wait with a
               deadline for the new recording.json to report state=recording.
-              Verify its
-              recordingProcessPID matches that owned live process before acting.
+              Verify recordingProcessPID matches that owned live process before acting.
               To finish early, recheck the process and state, then send SIGUSR1
               to it. Do not signal a stale PID. SIGINT/SIGTERM cancel recording.
               If it already ended, inspect the result instead of signaling it.
