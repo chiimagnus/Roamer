@@ -8,7 +8,8 @@ let package = Package(
         .macOS("26.6")
     ],
     products: [
-        .executable(name: "roamer", targets: ["RoamerCLI"])
+        .executable(name: "roamer", targets: ["RoamerCLI"]),
+        .executable(name: "roamer-camera-probe", targets: ["RoamerCameraProbe"])
     ],
     targets: [
         .target(
@@ -23,6 +24,8 @@ let package = Package(
             name: "RoamerCLI",
             dependencies: ["RoamerCore"]
         ),
+        .target(name: "RoamerProbeWire"),
+        .executableTarget(name: "RoamerCameraProbe", dependencies: ["RoamerCore", "RoamerProbeWire"]),
         .testTarget(
             name: "RoamerCoreTests",
             dependencies: ["RoamerCore", "RoamerCLI"]

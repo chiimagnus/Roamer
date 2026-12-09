@@ -1,0 +1,48 @@
+--- a/HappyPianistAVPUITests/RecitalUITests.swift
++++ b/HappyPianistAVPUITests/RecitalUITests.swift
+@@ -55,0 +56,45 @@
++    @MainActor
++    func testRoamerCameraProbe() throws {
++        let app = launch()
++        openReference(app)
++        if try scale(app) != 100 {
++            tap(element(app, "recital.lifeSize"))
++            waitForScale(element(app, "recital.scale"), percent: 100)
++        }
++        let environment = ProcessInfo.processInfo.environment
++        let path = try XCTUnwrap(environment["ROAMER_PROBE_SOCKET"], "Test runner must receive private host socket path")
++        let device = try XCTUnwrap(environment["SIMULATOR_UDID"], "Missing actual simulator identity")
++        let socket = try ProbeSocket.connect(path: path)
++        func request(_ request: ProbeRequest) throws -> ProbeReply {
++            try socket.send(request)
++            let reply = try socket.receive(ProbeReply.self, timeout: 45)
++            if case let .failure(error) = reply { throw ProbeError.message(error) }
++            return reply
++        }
++        func perform(_ operation: ProbeRequest) throws {
++            guard case .ok = try request(operation) else { throw ProbeError.message("Expected completion") }
++        }
++        func capture(_ name: String) throws {
++            guard case let .png(png) = try request(.screenshot) else { throw ProbeError.message("Expected screenshot") }
++            let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
++            attachment.name = name
++            attachment.lifetime = .keepAlways
++            add(attachment)
++        }
++        try perform(.bind(device: device))
++        try capture("Roamer native before")
++        try perform(.pose(ProbePose(-1.05, 0.55, 0.48, -19, -7, 0)))
++        try capture("Roamer full stage")
++        try perform(.pose(ProbePose(-0.85, 0.85, -1.5, -20, -23, 0)))
++        try capture("Roamer hands")
++        try perform(.handoff)
++        try capture("Roamer native after")
++        try perform(.finish)
++        XCTAssertEqual(try scale(app), 100)
++        XCTAssertEqual(element(app, "recital.position").label, "0:00")
++        play(app)
++        advance(app)
++        pause(app)
++        closeRecital(app, title: referenceTitle)
++    }
++

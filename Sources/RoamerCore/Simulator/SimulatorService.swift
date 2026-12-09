@@ -40,7 +40,7 @@ package struct SimulatorDevice: Sendable {
         return result
     }
 
-    func verifyBoot() throws {
+    package func verifyBoot() throws {
         guard try Self.readBootIdentifier(dataPath: dataPath) == bootIdentifier else {
             throw RoamerError.message("AVP Simulator boot changed; refresh the device and screenshot.")
         }
@@ -227,7 +227,7 @@ package struct SimulatorService: Sendable {
         _ = try device.runSimctl("terminate", [bundleID])
     }
 
-    func runningPID(
+    package func runningPID(
         _ bundleID: String,
         on device: SimulatorDevice,
         deadline: DispatchTime? = nil
