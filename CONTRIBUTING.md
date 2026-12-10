@@ -60,8 +60,9 @@ rationale, completed verification, and untested limitations in the body.
 
 ## Pull requests
 
-Use the [PR template](.github/PULL_REQUEST_TEMPLATE.md) to describe the change
-and actual tests. Include related requirements, root cause, trade-offs, and
+Use the [PR template](.github/PULL_REQUEST_TEMPLATE.md) to lead with the problem,
+observable change, and user benefit in plain language, then report actual tests.
+Include related requirements, root cause, trade-offs, and
 unresolved defects when relevant. For visual, spatial-input, or media changes,
 include comparable evidence from the same Simulator conditions and an
 independent oracle where feasible. Use screenshots for static changes and

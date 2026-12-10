@@ -1,6 +1,11 @@
 ## What changed
 
-<!-- Briefly explain what changed, why, and the user-visible result. For fixes, describe reproduction, expected behavior, and the verified root cause; link existing documentation for details. -->
+<!--
+Lead with an outcome a reader unfamiliar with the code can understand: what was wrong or needed, what works differently now, and why it matters to the user.
+Group changes by actual tasks, UI labels, or commands. Use plain language instead of lists of internal types, filenames, or architecture terms.
+For fixes, briefly state the reproduced trigger, expected behavior, and verified root cause; put necessary technical details after the outcome or link existing documentation.
+For internal-only changes, say user-visible behavior is unchanged and explain the real maintenance value. Do not invent benefits.
+-->
 
 ## Tests
 
